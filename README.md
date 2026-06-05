@@ -13,7 +13,12 @@ timer to switch to it, and export your history as CSV to your laptop.
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
   run and leaves the app idle.
-- **Edit** — add, rename, delete, and reorder your timers.
+- **Colors** — each timer has its own color (pick any with the system color
+  picker; new timers are auto-assigned a distinct one). The button shows it —
+  solid while running, a soft tint when idle.
+- **Search** — a search bar filters timers by name, so you can start the right
+  one quickly even with a long list.
+- **Edit** — add, rename, recolor, delete, and reorder your timers.
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
 - **Automatic backup** — every recorded run is also written to a CSV in the
@@ -38,11 +43,13 @@ Timecard/
 │   ├── StopButton.swift       #   Fixed "Stop current timer" control
 │   ├── EditTimersView.swift   #   Add / rename / delete / reorder sheet
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
+│   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
+    │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)

@@ -13,6 +13,13 @@ struct TimerButton: View {
     /// Invoked on tap; the caller starts/restarts this timer.
     let action: () -> Void
 
+    /// The timer's color as a SwiftUI color.
+    private var color: Color { Color(timer.color) }
+
+    /// Legible text color when the button is filled with `color`: dark text on
+    /// light colors, light text on dark ones.
+    private var activeForeground: Color { timer.color.isLight ? .black : .white }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
@@ -26,12 +33,14 @@ struct TimerButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 72)
             .padding(.vertical, 8)
-            .background(isActive ? Color.accentColor : Color(.secondarySystemBackground))
-            .foregroundStyle(isActive ? Color.white : Color.primary)
+            // Running timer: solid color. Idle: a light tint of the same color
+            // so each timer's color is visible in both states.
+            .background(isActive ? color : color.opacity(0.18))
+            .foregroundStyle(isActive ? activeForeground : Color.primary)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(isActive ? Color.accentColor : Color(.separator), lineWidth: 1)
+                    .strokeBorder(color.opacity(isActive ? 1 : 0.5), lineWidth: isActive ? 2 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -42,8 +51,8 @@ struct TimerButton: View {
 
 #Preview {
     VStack {
-        TimerButton(timer: TimerDefinition(name: "Work"), isActive: true) {}
-        TimerButton(timer: TimerDefinition(name: "Email"), isActive: false) {}
+        TimerButton(timer: TimerDefinition(name: "Work", color: .presets[0]), isActive: true) {}
+        TimerButton(timer: TimerDefinition(name: "Email", color: .presets[6]), isActive: false) {}
     }
     .padding()
 }

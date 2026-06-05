@@ -6,21 +6,43 @@ import Foundation
 ///
 /// A definition is identified by a stable `id` rather than its name, so that a
 /// timer can be renamed without breaking the link to the runs it produced.
-/// New optional fields (color, icon, default category, …) can be added later
-/// without affecting stored data, thanks to the tolerant decoding in
+/// New optional fields (icon, default category, …) can be added later without
+/// affecting stored data, thanks to the tolerant decoding here and in
 /// ``TimecardData``.
 public struct TimerDefinition: Identifiable, Codable, Equatable, Hashable {
     /// Stable identity, preserved across renames.
     public let id: UUID
     /// User-facing label shown on the button.
     public var name: String
+    /// The button's color. See ``TimerColor``.
+    public var color: TimerColor
     /// When the timer was first created. Useful for sorting / debugging.
     public let createdAt: Date
 
-    public init(id: UUID = UUID(), name: String, createdAt: Date = Date()) {
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        color: TimerColor = .default,
+        createdAt: Date = Date()
+    ) {
         self.id = id
         self.name = name
+        self.color = color
         self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, color, createdAt
+    }
+
+    // Tolerant decoding: `color` was added after the first release, so timers
+    // saved without it fall back to the default rather than failing to load.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        color = try container.decodeIfPresent(TimerColor.self, forKey: .color) ?? .default
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
     }
 }
 

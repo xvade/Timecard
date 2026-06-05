@@ -63,6 +63,15 @@ public final class TimecardStore: ObservableObject {
     /// Whether a timer is currently running.
     public var isRunning: Bool { data.activeRun != nil }
 
+    /// Timers whose name matches `query`, case- and diacritic-insensitively,
+    /// preserving display order. An empty or whitespace-only query returns all
+    /// timers. Backs the home screen's search field.
+    public func timers(matching query: String) -> [TimerDefinition] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return data.timers }
+        return data.timers.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
     // MARK: Timer control
 
     /// Starts the timer with `id`.
@@ -111,13 +120,26 @@ public final class TimecardStore: ObservableObject {
     // MARK: Editing timers
 
     /// Adds a new timer and returns it. Blank names fall back to "Untitled".
+    /// When no color is given, one is auto-assigned from the palette so new
+    /// timers look distinct.
     @discardableResult
-    public func addTimer(name: String) -> TimerDefinition {
+    public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let timer = TimerDefinition(name: trimmed.isEmpty ? "Untitled" : trimmed, createdAt: now())
+        let timer = TimerDefinition(
+            name: trimmed.isEmpty ? "Untitled" : trimmed,
+            color: color ?? TimerColor.preset(forIndex: data.timers.count),
+            createdAt: now()
+        )
         data.timers.append(timer)
         persist()
         return timer
+    }
+
+    /// Changes the color of the timer with `id`. Unknown ids are ignored.
+    public func setColor(_ id: UUID, to color: TimerColor) {
+        guard let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
+        data.timers[index].color = color
+        persist()
     }
 
     /// Renames the timer with `id`. Blank names are ignored. If the renamed timer

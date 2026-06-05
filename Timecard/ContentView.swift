@@ -18,6 +18,8 @@ struct ContentView: View {
     @State private var exportDocument: ExportDocument?
     /// Drives the "backup saved" confirmation after a manual backup.
     @State private var didBackUp = false
+    /// Current text in the search field; filters the timer grid by name.
+    @State private var searchText = ""
 
     /// Periodic safety-net save. Fires every five minutes; we only write when a
     /// timer is actually running. Writing a small JSON file that rarely is
@@ -37,7 +39,12 @@ struct ContentView: View {
                     if store.timers.isEmpty {
                         emptyState
                     } else {
-                        timerGrid
+                        let matches = store.timers(matching: searchText)
+                        if matches.isEmpty {
+                            noMatchesState
+                        } else {
+                            timerGrid(matches)
+                        }
                     }
                 }
 
@@ -46,6 +53,11 @@ struct ContentView: View {
             }
             .navigationTitle("Timecard")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search timers"
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Edit") { isEditing = true }
@@ -101,13 +113,31 @@ struct ContentView: View {
         .padding(.top, 64)
     }
 
-    /// The grid of tappable timer buttons.
-    private var timerGrid: some View {
+    /// Shown when a search matches none of the existing timers.
+    private var noMatchesState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("No matches")
+                .font(.headline)
+            Text("No timer is named “\(searchText)”.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 64)
+        .padding(.horizontal)
+    }
+
+    /// The grid of tappable timer buttons for the given (possibly filtered) list.
+    private func timerGrid(_ timers: [TimerDefinition]) -> some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
             spacing: 12
         ) {
-            ForEach(store.timers) { timer in
+            ForEach(timers) { timer in
                 TimerButton(
                     timer: timer,
                     isActive: store.activeRun?.timerID == timer.id

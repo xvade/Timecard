@@ -56,6 +56,14 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(decoded.activeRun)
     }
 
+    func testTimerDefinitionWithoutColorDecodesToDefault() throws {
+        // A timer saved before colors existed (no "color" key) must still load.
+        let json = Data(#"{"id":"00000000-0000-0000-0000-000000000001","name":"Work","createdAt":0}"#.utf8)
+        let decoded = try JSONDecoder().decode(TimerDefinition.self, from: json)
+        XCTAssertEqual(decoded.name, "Work")
+        XCTAssertEqual(decoded.color, TimerColor.default)
+    }
+
     func testDecodingEmptyObjectUsesDefaults() throws {
         let decoded = try JSONDecoder().decode(TimecardData.self, from: Data("{}".utf8))
         XCTAssertEqual(decoded.schemaVersion, TimecardData.currentSchemaVersion)

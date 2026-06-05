@@ -17,9 +17,11 @@ struct EditTimersView: View {
             List {
                 Section {
                     ForEach(store.timers) { timer in
-                        TimerEditRow(timer: timer) { newName in
-                            store.renameTimer(timer.id, to: newName)
-                        }
+                        TimerEditRow(
+                            timer: timer,
+                            onRename: { store.renameTimer(timer.id, to: $0) },
+                            onRecolor: { store.setColor(timer.id, to: $0) }
+                        )
                     }
                     .onDelete(perform: deleteTimers)
                     .onMove { source, destination in
@@ -74,26 +76,46 @@ struct EditTimersView: View {
     }
 }
 
-/// One editable row. Holds the in-progress name in local state so the field can
-/// be cleared and retyped freely; each change is pushed to the store, which
-/// ignores blank names (so a button never ends up with an empty label).
+/// One editable row: a color well plus the name field. The in-progress name is
+/// held in local state so the field can be cleared and retyped freely; each
+/// change is pushed to the store, which ignores blank names (so a button never
+/// ends up with an empty label). The color well opens the system color picker
+/// for fully custom colors.
 private struct TimerEditRow: View {
     let timer: TimerDefinition
     let onRename: (String) -> Void
+    let onRecolor: (TimerColor) -> Void
 
     @State private var name: String
 
-    init(timer: TimerDefinition, onRename: @escaping (String) -> Void) {
+    init(
+        timer: TimerDefinition,
+        onRename: @escaping (String) -> Void,
+        onRecolor: @escaping (TimerColor) -> Void
+    ) {
         self.timer = timer
         self.onRename = onRename
+        self.onRecolor = onRecolor
         _name = State(initialValue: timer.name)
     }
 
     var body: some View {
-        TextField("Name", text: $name)
-            .onChange(of: name) { _, newValue in
-                onRename(newValue)
-            }
+        HStack(spacing: 12) {
+            ColorPicker("Timer color", selection: colorBinding, supportsOpacity: false)
+                .labelsHidden()
+            TextField("Name", text: $name)
+                .onChange(of: name) { _, newValue in
+                    onRename(newValue)
+                }
+        }
+    }
+
+    /// Bridges the timer's stored color to the `ColorPicker`'s `Color` binding.
+    private var colorBinding: Binding<Color> {
+        Binding(
+            get: { Color(timer.color) },
+            set: { onRecolor(TimerColor($0)) }
+        )
     }
 }
 

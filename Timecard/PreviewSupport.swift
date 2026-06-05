@@ -12,9 +12,9 @@ extension TimecardStore {
     /// - Parameter running: When `true`, a timer is already in progress so the
     ///   header and stop button show their active states.
     static func previewStore(running: Bool = true) -> TimecardStore {
-        let work = TimerDefinition(name: "Work")
-        let email = TimerDefinition(name: "Email")
-        let workout = TimerDefinition(name: "Workout")
+        let work = TimerDefinition(name: "Work", color: .presets[0])
+        let email = TimerDefinition(name: "Email", color: .presets[6])
+        let workout = TimerDefinition(name: "Workout", color: .presets[4])
 
         let now = Date()
         let pastEntry = TimeEntry(

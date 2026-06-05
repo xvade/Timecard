@@ -17,6 +17,7 @@
 		AA000000000000000000004D /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000004C /* ShareSheet.swift */; };
 		AA000000000000000000004F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000004E /* Assets.xcassets */; };
 		AA0000000000000000000051 /* PreviewSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000050 /* PreviewSupport.swift */; };
+		AA0000000000000000000053 /* ColorExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000052 /* ColorExtensions.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 		AA000000000000000000004C /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
 		AA000000000000000000004E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA0000000000000000000050 /* PreviewSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewSupport.swift; sourceTree = "<group>"; };
+		AA0000000000000000000052 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,6 +73,7 @@
 				AA000000000000000000004A /* EditTimersView.swift */,
 				AA000000000000000000004C /* ShareSheet.swift */,
 				AA0000000000000000000050 /* PreviewSupport.swift */,
+				AA0000000000000000000052 /* ColorExtensions.swift */,
 				AA000000000000000000004E /* Assets.xcassets */,
 			);
 			path = Timecard;
@@ -159,6 +162,7 @@
 				AA000000000000000000004B /* EditTimersView.swift in Sources */,
 				AA000000000000000000004D /* ShareSheet.swift in Sources */,
 				AA0000000000000000000051 /* PreviewSupport.swift in Sources */,
+				AA0000000000000000000053 /* ColorExtensions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
