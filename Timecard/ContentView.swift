@@ -1,5 +1,6 @@
 import SwiftUI
 import TimecardKit
+import UniformTypeIdentifiers
 
 /// The home screen.
 ///
@@ -20,6 +21,12 @@ struct ContentView: View {
     @State private var didBackUp = false
     /// Current text in the search field; filters the timer grid by name.
     @State private var searchText = ""
+    /// Presents the system file picker for choosing a backup to restore.
+    @State private var isImportingBackup = false
+    /// A successfully decoded backup awaiting the user's confirmation to apply.
+    @State private var pendingRestore: TimecardData?
+    /// Message shown when a chosen file can't be read as a backup.
+    @State private var restoreError: String?
 
     /// Periodic safety-net save. Fires every five minutes; we only write when a
     /// timer is actually running. Writing a small JSON file that rarely is
@@ -67,14 +74,25 @@ struct ContentView: View {
                         Button(action: prepareExport) {
                             Label("Share CSV…", systemImage: "square.and.arrow.up")
                         }
+                        // Nothing to share until a run has completed.
+                        .disabled(store.entries.isEmpty)
+
                         Button(action: backUpNow) {
                             Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
                         }
+                        // Nothing to back up on a completely empty app.
+                        .disabled(store.timers.isEmpty && store.entries.isEmpty)
+
+                        Divider()
+
+                        Button(role: .destructive) {
+                            isImportingBackup = true
+                        } label: {
+                            Label("Restore from Backup…", systemImage: "arrow.down.doc")
+                        }
                     } label: {
-                        Label("Data", systemImage: "square.and.arrow.up")
+                        Label("Data", systemImage: "ellipsis.circle")
                     }
-                    // Nothing to export or back up until a run has completed.
-                    .disabled(store.entries.isEmpty)
                 }
             }
             .sheet(isPresented: $isEditing) {
@@ -88,6 +106,34 @@ struct ContentView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("Your timers and full history were backed up (CSV + JSON).\nFind them in Files › On My iPhone › Timecard.")
+            }
+            .fileImporter(
+                isPresented: $isImportingBackup,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false,
+                onCompletion: handleBackupSelection
+            )
+            // Require explicit, destructive confirmation before overwriting data.
+            .alert(
+                "Restore From Backup?",
+                isPresented: restoreConfirmationBinding,
+                presenting: pendingRestore
+            ) { backup in
+                Button("Cancel", role: .cancel) {}
+                Button("Replace All Data", role: .destructive) {
+                    store.restore(backup)
+                }
+            } message: { backup in
+                Text("""
+                This replaces your current \(store.timers.count) timer(s) and \
+                \(store.entries.count) run(s) with the backup's \(backup.timers.count) \
+                timer(s) and \(backup.entries.count) run(s). This can't be undone.
+                """)
+            }
+            .alert("Couldn't Restore", isPresented: restoreErrorBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(restoreError ?? "")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
@@ -157,6 +203,45 @@ struct ContentView: View {
     private func backUpNow() {
         store.backupNow()
         didBackUp = true
+    }
+
+    // MARK: Restore
+
+    /// Reads the picked file and, on success, stages it in `pendingRestore` to
+    /// trigger the confirmation alert. Nothing is changed until the user
+    /// confirms. Decode/read failures surface a friendly error.
+    private func handleBackupSelection(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            // Files chosen outside the app's sandbox need security-scoped access.
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                pendingRestore = try JSONDecoder().decode(TimecardData.self, from: data)
+            } catch {
+                restoreError = "“\(url.lastPathComponent)” isn't a valid Timecard backup."
+            }
+        case .failure(let error):
+            restoreError = error.localizedDescription
+        }
+    }
+
+    /// Presents the restore confirmation while a decoded backup is staged.
+    private var restoreConfirmationBinding: Binding<Bool> {
+        Binding(
+            get: { pendingRestore != nil },
+            set: { if !$0 { pendingRestore = nil } }
+        )
+    }
+
+    /// Presents the restore-error alert while a message is set.
+    private var restoreErrorBinding: Binding<Bool> {
+        Binding(
+            get: { restoreError != nil },
+            set: { if !$0 { restoreError = nil } }
+        )
     }
 
     /// Writes the current entries to a timestamped CSV in the temp directory and

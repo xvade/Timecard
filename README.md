@@ -22,9 +22,10 @@ timer to switch to it, and export your history as CSV to your laptop.
 - **Edit** — add, rename, recolor, delete, and reorder your timers.
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
-- **Automatic backup** — every recorded run is also written to a CSV in the
-  app's Documents folder, which is exposed to the Files app and Finder so your
-  history is reachable without opening the app (see below).
+- **Automatic backup & restore** — every change is auto-saved to a CSV (history)
+  and a full JSON snapshot in the app's Documents folder, exposed to the Files
+  app and Finder. A **Restore from Backup…** action reloads a snapshot (with a
+  confirmation, since it replaces all data). See below.
 - **Durable** — state is saved on every change, when the app backgrounds, and on
   a 5-minute safety-net timer while running. An in-progress timer resumes
   automatically if the app is relaunched.
@@ -122,9 +123,12 @@ Backups are refreshed after every change and on launch, and are never overwritte
 with an empty file. You can also force them from the toolbar menu (top right) →
 **Back Up Now** — handy before deleting the app or handing off the phone.
 
-**To restore** the full setup on a fresh install: copy `Timecard-Backup.json`
-into the app's Documents folder (via Finder/Files) renamed to `timecard.json`,
-then launch. A future version could add an in-app "Restore" button.
+**To restore** the full setup (e.g. on a fresh install): toolbar menu (top right)
+→ **Restore from Backup…**, pick a `Timecard-Backup.json`, and confirm. Restore
+**replaces all current data** with the backup's, so it asks for explicit
+confirmation first (it shows how many timers/runs are being swapped) and can't be
+undone. You can restore from a backup stored anywhere the Files app can reach
+(On My iPhone, iCloud Drive, etc.).
 
 **Caveat:** these backups live in the app's own storage, so they survive
 re-signing and app updates but **not deleting the app**. For true off-device

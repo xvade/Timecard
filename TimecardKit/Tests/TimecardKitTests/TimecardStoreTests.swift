@@ -191,4 +191,24 @@ final class TimecardStoreTests: XCTestCase {
         store.autosave()
         XCTAssertEqual(storage.saveCount, before + 1)
     }
+
+    func testRestoreReplacesAllStateAndPersists() {
+        // Start from some existing, running state.
+        let old = store.addTimer(name: "Old Timer")
+        store.startTimer(old.id)
+
+        // Restore a different snapshot.
+        let work = TimerDefinition(name: "Work", color: TimerColor(red: 1, green: 0, blue: 0))
+        let entry = TimeEntry(
+            timerID: work.id, timerName: "Work",
+            startedAt: epoch, stoppedAt: epoch.addingTimeInterval(120)
+        )
+        store.restore(TimecardData(timers: [work], entries: [entry], activeRun: nil))
+
+        XCTAssertEqual(store.timers.map(\.name), ["Work"])
+        XCTAssertEqual(store.timers.first?.color, TimerColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertNil(store.activeRun, "restored snapshot had no running timer")
+        XCTAssertEqual(storage.stored.timers.map(\.name), ["Work"], "restore is persisted")
+    }
 }

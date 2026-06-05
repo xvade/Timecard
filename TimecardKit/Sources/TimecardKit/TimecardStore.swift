@@ -130,6 +130,14 @@ public final class TimecardStore: ObservableObject {
         return timer
     }
 
+    /// Replaces the entire state with a restored backup snapshot and persists
+    /// it. Used by the in-app restore flow *after* the user confirms, since it
+    /// discards all current timers, history, and any running timer.
+    public func restore(_ restored: TimecardData) {
+        data = restored
+        persist()
+    }
+
     /// Changes the color of the timer with `id`. Unknown ids are ignored.
     public func setColor(_ id: UUID, to color: TimerColor) {
         guard let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
