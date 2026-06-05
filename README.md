@@ -54,7 +54,7 @@ Timecard/
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
-    │   ├── BackupWriter.swift #   Automatic CSV backup of run history
+    │   ├── BackupWriter.swift #   Auto-backup: CSV history + full JSON snapshot
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -100,22 +100,31 @@ time. Stop (or switch) the timer before exporting to include the latest run.
 
 ## Automatic backups
 
-So you never rely on remembering to export, every time a run is recorded the
-full history is written to **`Timecard-Backup.csv`** in the app's Documents
-folder. That folder is exposed (`UIFileSharingEnabled` +
-`LSSupportsOpeningDocumentsInPlace`), so you can reach the backup — and the raw
-`timecard.json` — without Xcode:
+So you never rely on remembering to export, the app auto-backs-up after **every
+change** (and on launch) to two files in its Documents folder:
+
+- **`Timecard-Backup.csv`** — the run history, one row per completed run, in the
+  same spreadsheet-friendly format as Export. Does not include colors/ordering.
+- **`Timecard-Backup.json`** — a full, **restorable** snapshot of the complete
+  setup: every timer's name, color, and order, plus the run history and the
+  active run. Dropping this back in as `timecard.json` recreates the exact state.
+
+That folder is exposed (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`),
+so you can reach both backups — and the live `timecard.json` — without Xcode:
 
 - **On the phone:** Files app → Browse → On My iPhone → **Timecard**.
 - **From a Mac:** connect the phone, open Finder → the device → **Files** tab →
-  **Timecard**, and drag the CSV out. (Or just AirDrop via the Export button.)
+  **Timecard**, and drag the files out. (Or AirDrop the CSV via the Export button.)
 - The folder is also included in encrypted Finder/iTunes and iCloud device
   backups.
 
-The backup is refreshed after every run and on launch, and it's never
-overwritten with an empty file. It's `.csv` in the same format as Export. You
-can also force it from the toolbar menu (top right) → **Back Up Now** — handy
-before deleting the app or handing off the phone.
+Backups are refreshed after every change and on launch, and are never overwritten
+with an empty file. You can also force them from the toolbar menu (top right) →
+**Back Up Now** — handy before deleting the app or handing off the phone.
+
+**To restore** the full setup on a fresh install: copy `Timecard-Backup.json`
+into the app's Documents folder (via Finder/Files) renamed to `timecard.json`,
+then launch. A future version could add an in-app "Restore" button.
 
 **Caveat:** these backups live in the app's own storage, so they survive
 re-signing and app updates but **not deleting the app**. For true off-device

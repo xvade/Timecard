@@ -83,14 +83,13 @@ public final class TimecardStore: ObservableObject {
     public func startTimer(_ id: UUID, at date: Date? = nil) {
         guard let timer = data.timers.first(where: { $0.id == id }) else { return }
         let timestamp = date ?? now()
-        let recorded = recordActiveRun(stoppedAt: timestamp)
+        recordActiveRun(stoppedAt: timestamp)
         data.activeRun = ActiveRun(
             timerID: timer.id,
             timerName: timer.name,
             startedAt: timestamp
         )
         persist()
-        if recorded { runBackup() }
     }
 
     /// Stops the current timer, recording its run, and leaves the app idle.
@@ -100,21 +99,17 @@ public final class TimecardStore: ObservableObject {
         guard data.activeRun != nil else { return }
         recordActiveRun(stoppedAt: date ?? now())
         persist()
-        runBackup()
     }
 
     /// Moves the active run into `entries` as a completed entry and clears it.
-    /// Returns `true` if a run was recorded (so callers know to refresh the
-    /// backup). No-op when idle. Caller is responsible for persisting.
-    @discardableResult
-    private func recordActiveRun(stoppedAt date: Date) -> Bool {
-        guard let run = data.activeRun else { return false }
+    /// No-op when idle. Caller is responsible for persisting.
+    private func recordActiveRun(stoppedAt date: Date) {
+        guard let run = data.activeRun else { return }
         // Guard against a stop time before the start (e.g. clock change): never
         // record a negative-length entry.
         let stop = max(date, run.startedAt)
         data.entries.append(run.makeEntry(stoppedAt: stop))
         data.activeRun = nil
-        return true
     }
 
     // MARK: Editing timers
@@ -158,13 +153,11 @@ public final class TimecardStore: ObservableObject {
     /// Removes the timer with `id`. If it is currently running, its run is
     /// recorded first so no tracked time is lost. Historical entries are kept.
     public func removeTimer(_ id: UUID, at date: Date? = nil) {
-        var recorded = false
         if data.activeRun?.timerID == id {
-            recorded = recordActiveRun(stoppedAt: date ?? now())
+            recordActiveRun(stoppedAt: date ?? now())
         }
         data.timers.removeAll { $0.id == id }
         persist()
-        if recorded { runBackup() }
     }
 
     /// Reorders timers, matching the semantics of SwiftUI's `onMove(perform:)`.
@@ -192,23 +185,25 @@ public final class TimecardStore: ObservableObject {
 
     // MARK: Backup
 
-    /// Refreshes the automatic backup with the current run history. Called after
-    /// every recorded run; also safe to call on launch to ensure the backup file
-    /// exists. No-op when no ``BackupWriter`` was provided.
+    /// Refreshes the automatic backup with the current full state. Called after
+    /// every change (via ``persist()``); also safe to call on launch to ensure
+    /// the backup files exist. No-op when no ``BackupWriter`` was provided.
     public func backupNow() {
         runBackup()
     }
 
     private func runBackup() {
-        backupWriter?.backup(entries: data.entries)
+        backupWriter?.backup(data)
     }
 
     // MARK: Persistence
 
-    /// Saves the current state to disk. Called automatically after every
-    /// mutation and by the periodic autosave. Failures are recorded in
-    /// ``lastSaveError`` rather than thrown, so a transient write error never
-    /// crashes the app or loses in-memory state.
+    /// Saves the current state to disk and refreshes the backup. Called
+    /// automatically after every mutation and by the periodic autosave. Failures
+    /// are recorded in ``lastSaveError`` rather than thrown, so a transient write
+    /// error never crashes the app or loses in-memory state. Backing up here (as
+    /// opposed to only on recorded runs) keeps the full setup — names, colors,
+    /// order — captured in the backup too.
     public func persist() {
         do {
             try storage.save(data)
@@ -216,6 +211,7 @@ public final class TimecardStore: ObservableObject {
         } catch {
             lastSaveError = error
         }
+        runBackup()
     }
 
     /// Re-saves the current state. Invoked by the app's 5-minute autosave timer

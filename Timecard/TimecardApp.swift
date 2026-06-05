@@ -9,11 +9,15 @@ import TimecardKit
 @main
 struct TimecardApp: App {
     /// One store for the whole app. State persists to `timecard.json` in
-    /// Documents, and every recorded run is auto-backed-up to
-    /// `Timecard-Backup.csv` in the same (Files-app-visible) directory.
+    /// Documents, and every change is auto-backed-up — to `Timecard-Backup.csv`
+    /// (run history) and `Timecard-Backup.json` (the full, restorable setup:
+    /// timers, colors, order, history) — in the same Files-app-visible directory.
     @StateObject private var store = TimecardStore(
         storage: FileTimecardStorage.documentsStore(),
-        backupWriter: CSVFileBackupWriter.documentsBackup()
+        backupWriter: CompositeBackupWriter([
+            CSVFileBackupWriter.documentsBackup(),
+            JSONFileBackupWriter.documentsBackup(),
+        ])
     )
 
     /// Tracks foreground/background transitions so we can flush state to disk.

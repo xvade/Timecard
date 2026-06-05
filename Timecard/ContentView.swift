@@ -87,7 +87,7 @@ struct ContentView: View {
             .alert("Backup Saved", isPresented: $didBackUp) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Your run history was saved to Timecard-Backup.csv.\nFind it in Files › On My iPhone › Timecard.")
+                Text("Your timers and full history were backed up (CSV + JSON).\nFind them in Files › On My iPhone › Timecard.")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
