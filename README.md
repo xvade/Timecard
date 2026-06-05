@@ -14,12 +14,21 @@ timer to switch to it, and export your history as CSV to your laptop.
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
   run and leaves the app idle.
+- **Folders** — organize timers into folders and subfolders. The home screen is
+  a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
+  while the running-timer header and Stop button stay pinned. Folders are
+  expressed in the name as a path (`Work/Meetings/Standup`): the timer **displays
+  as its leaf** ("Standup") but is **stored as the full path**.
+- **Stable IDs** — every timer has a unique id that's preserved across renames
+  and folder moves, and that id is included in the CSV export so runs of the same
+  timer can be grouped even if its name/path changed over time.
 - **Colors** — each timer has its own color (pick any with the system color
   picker; new timers are auto-assigned a distinct one). The button shows it —
   solid while running, a soft tint when idle.
-- **Search** — a search bar filters timers by name, so you can start the right
-  one quickly even with a long list.
-- **Edit** — add, rename, recolor, delete, and reorder your timers.
+- **Search** — a global search bar matches the full path (folder or leaf), so you
+  can start any timer quickly from anywhere, with its folder shown for context.
+- **Edit** — add, rename, recolor, delete, reorder, and re-folder your timers
+  (rename a folder to re-path everything inside it).
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
@@ -51,6 +60,7 @@ Timecard/
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
+    │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
@@ -91,13 +101,17 @@ Each completed run is one CSV row. Columns:
 
 | Column             | Example                       | Notes                                  |
 |--------------------|-------------------------------|----------------------------------------|
-| `timer_name`       | `Work`                        | RFC 4180-quoted if it contains `,"`/newline |
+| `timer_id`         | `939C927E-…-9403B9490279`     | stable UUID; unchanged across renames/moves |
+| `timer_name`       | `Work/Meetings/Standup`       | full folder path; RFC 4180-quoted if it contains `,"`/newline |
 | `started_at`       | `2026-06-05T09:00:00-07:00`   | ISO 8601, local time with offset       |
 | `stopped_at`       | `2026-06-05T11:30:00-07:00`   | ISO 8601, local time with offset       |
 | `duration_seconds` | `9000`                        | whole seconds                          |
 
-Only **completed** runs are exported — a timer that is still running has no stop
-time. Stop (or switch) the timer before exporting to include the latest run.
+Use `timer_id` as the key when analyzing on your laptop: it stays constant even
+if a timer is renamed or moved between folders, while `timer_name` is the path at
+the moment each run was recorded. Only **completed** runs are exported — a timer
+still running has no stop time. Stop (or switch) the timer before exporting to
+include the latest run.
 
 ## Automatic backups
 
@@ -140,9 +154,16 @@ iCloud entitlement, which is why it isn't the default.)
 
 - **One source of truth.** `TimecardStore` owns all state and the rules for
   mutating it; views are thin and just call into it.
-- **Stable identities.** Runs reference a timer's `id`, not its name, so renaming
-  or deleting a timer never corrupts history. Each run also snapshots the name it
-  was logged under.
+- **Stable identities.** Every timer has a `UUID` `id` that never changes — not
+  on rename, not when moved between folders. Runs reference that `id` (and also
+  snapshot the path they were logged under), so history is never corrupted and
+  the CSV's `timer_id` column lets you group a timer's runs across renames.
+- **Folders are derived, not stored.** A timer's `name` is its full path
+  (`Work/Meetings/Standup`); folders are computed from those paths
+  (`TimerPath` / `FolderContents`). This needs no migration — every pre-folders
+  name (no `/`) is simply a root timer — and keeps the model tiny. Trade-off:
+  there are no empty folders, and renaming a folder re-paths its timers (one
+  `renameFolder` call, ids preserved).
 - **Forward-compatible storage.** The on-disk JSON carries a `schemaVersion`, and
   decoding tolerates missing fields — so older/newer files still load. New
   optional fields (timer colors, categories, notes, tags…) can be added without a

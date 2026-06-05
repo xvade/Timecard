@@ -21,6 +21,13 @@ struct ContentView: View {
     @State private var didBackUp = false
     /// Current text in the search field; filters the timer grid by name.
     @State private var searchText = ""
+    /// The folder currently being browsed (empty = root). Drilling in appends a
+    /// component; the breadcrumb / Back pops it.
+    @State private var browsePath: [String] = []
+    /// The folder being renamed (its full path), or `nil` when not renaming.
+    @State private var renamingFolder: [String]?
+    /// Working text for the folder-rename alert.
+    @State private var renameFolderText = ""
     /// Presents the system file picker for choosing a backup to restore.
     @State private var isImportingBackup = false
     /// A successfully decoded backup awaiting the user's confirmation to apply.
@@ -42,16 +49,19 @@ struct ContentView: View {
 
                 Divider()
 
+                // Breadcrumb only while browsing inside a folder (not searching).
+                if isSearching == false && !browsePath.isEmpty {
+                    breadcrumbBar
+                    Divider()
+                }
+
                 ScrollView {
                     if store.timers.isEmpty {
                         emptyState
+                    } else if isSearching {
+                        searchResults
                     } else {
-                        let matches = store.timers(matching: searchText)
-                        if matches.isEmpty {
-                            noMatchesState
-                        } else {
-                            timerGrid(matches)
-                        }
+                        folderBrowser
                     }
                 }
 
@@ -96,7 +106,8 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $isEditing) {
-                EditTimersView()
+                // Pre-seed new timers into the folder you're currently browsing.
+                EditTimersView(defaultFolder: browsePath)
                     .environmentObject(store)
             }
             .sheet(item: $exportDocument) { document in
@@ -135,6 +146,19 @@ struct ContentView: View {
             } message: {
                 Text(restoreError ?? "")
             }
+            .alert("Rename Folder", isPresented: renameFolderBinding) {
+                TextField("Folder name", text: $renameFolderText)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") {
+                    if let folder = renamingFolder {
+                        store.renameFolder(folder, to: renameFolderText)
+                        // Stay in sync if we're browsing inside the renamed folder.
+                        syncBrowsePathAfterRename(folder, to: renameFolderText)
+                    }
+                }
+            } message: {
+                Text("Renames the folder and every timer inside it.")
+            }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
             }
@@ -159,40 +183,149 @@ struct ContentView: View {
         .padding(.top, 64)
     }
 
-    /// Shown when a search matches none of the existing timers.
-    private var noMatchesState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
-            Text("No matches")
-                .font(.headline)
-            Text("No timer is named “\(searchText)”.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 64)
-        .padding(.horizontal)
+    /// Whether the user is currently searching (non-empty query).
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The grid of tappable timer buttons for the given (possibly filtered) list.
-    private func timerGrid(_ timers: [TimerDefinition]) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
-            spacing: 12
-        ) {
-            ForEach(timers) { timer in
-                TimerButton(
-                    timer: timer,
-                    isActive: store.activeRun?.timerID == timer.id
-                ) {
-                    store.startTimer(timer.id)
+    // MARK: Folder browsing
+
+    /// Tappable path showing the current folder, with a Back control. Each
+    /// component jumps to that ancestor folder.
+    private var breadcrumbBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button {
+                    if !browsePath.isEmpty { browsePath.removeLast() }
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.medium))
+                }
+
+                Divider().frame(height: 16)
+
+                Button("Home") { browsePath.removeAll() }
+                    .font(.subheadline)
+                ForEach(Array(browsePath.enumerated()), id: \.offset) { index, component in
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Button(component) {
+                        // Jump to this ancestor by trimming deeper components.
+                        browsePath = Array(browsePath.prefix(index + 1))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(index == browsePath.count - 1 ? Color.primary : Color.accentColor)
                 }
             }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
         }
-        .padding()
+    }
+
+    /// The contents of the folder currently being browsed: subfolders first,
+    /// then the timers directly inside it.
+    private var folderBrowser: some View {
+        let contents = store.contents(ofFolder: browsePath)
+        return Group {
+            if contents.isEmpty {
+                // Can happen if the folder's last timer was just deleted.
+                VStack(spacing: 12) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.secondary)
+                    Text("This folder is empty")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 64)
+            } else {
+                LazyVGrid(columns: gridColumns, spacing: 12) {
+                    ForEach(contents.subfolders, id: \.self) { name in
+                        let childPath = browsePath + [name]
+                        FolderCell(
+                            name: name,
+                            itemCount: childItemCount(of: childPath),
+                            action: { browsePath = childPath },
+                            onRename: { beginRenamingFolder(childPath) }
+                        )
+                    }
+                    ForEach(contents.timers) { timer in
+                        timerButton(for: timer)
+                    }
+                }
+                .padding()
+            }
+        }
+    }
+
+    /// Flat, global search results (full folder paths shown for disambiguation).
+    private var searchResults: some View {
+        let matches = store.timers(matching: searchText)
+        return Group {
+            if matches.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.secondary)
+                    Text("No matches")
+                        .font(.headline)
+                    Text("No timer matches “\(searchText)”.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 64)
+                .padding(.horizontal)
+            } else {
+                LazyVGrid(columns: gridColumns, spacing: 12) {
+                    ForEach(matches) { timer in
+                        timerButton(for: timer, showsFolderPath: true)
+                    }
+                }
+                .padding()
+            }
+        }
+    }
+
+    private var gridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150), spacing: 12)]
+    }
+
+    /// A timer button wired to start its timer on tap.
+    private func timerButton(for timer: TimerDefinition, showsFolderPath: Bool = false) -> some View {
+        TimerButton(
+            timer: timer,
+            isActive: store.activeRun?.timerID == timer.id,
+            showsFolderPath: showsFolderPath
+        ) {
+            store.startTimer(timer.id)
+        }
+    }
+
+    /// Number of immediate items in a folder, for the folder cell's subtitle.
+    private func childItemCount(of folder: [String]) -> Int {
+        let c = store.contents(ofFolder: folder)
+        return c.subfolders.count + c.timers.count
+    }
+
+    /// Opens the rename-folder alert seeded with the folder's current name.
+    private func beginRenamingFolder(_ folder: [String]) {
+        renamingFolder = folder
+        renameFolderText = folder.last ?? ""
+    }
+
+    /// Keeps `browsePath` valid if the folder we're inside (or an ancestor) was
+    /// renamed, so the breadcrumb doesn't point at a now-nonexistent folder.
+    private func syncBrowsePathAfterRename(_ folder: [String], to newName: String) {
+        let newLeaf = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newLeaf.isEmpty, browsePath.count >= folder.count,
+              Array(browsePath.prefix(folder.count)) == folder else { return }
+        var updated = browsePath
+        updated[folder.count - 1] = newLeaf
+        browsePath = updated
     }
 
     // MARK: Export
@@ -241,6 +374,14 @@ struct ContentView: View {
         Binding(
             get: { restoreError != nil },
             set: { if !$0 { restoreError = nil } }
+        )
+    }
+
+    /// Presents the folder-rename alert while a folder is staged for renaming.
+    private var renameFolderBinding: Binding<Bool> {
+        Binding(
+            get: { renamingFolder != nil },
+            set: { if !$0 { renamingFolder = nil } }
         )
     }
 

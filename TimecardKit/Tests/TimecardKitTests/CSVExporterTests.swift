@@ -15,11 +15,12 @@ final class CSVExporterTests: XCTestCase {
     private func entry(
         name: String,
         start: TimeInterval,
-        durationSeconds: TimeInterval
+        durationSeconds: TimeInterval,
+        id: UUID = UUID()
     ) -> TimeEntry {
         let started = Date(timeIntervalSince1970: start)
         return TimeEntry(
-            timerID: UUID(),
+            timerID: id,
             timerName: name,
             startedAt: started,
             stoppedAt: started.addingTimeInterval(durationSeconds)
@@ -29,16 +30,18 @@ final class CSVExporterTests: XCTestCase {
     func testHeaderOnlyWhenNoEntries() {
         let csv = CSVExporter.makeCSV(from: [], dateFormatter: utc)
         XCTAssertEqual(csv, CSVExporter.header + "\n")
+        XCTAssertEqual(CSVExporter.header, "timer_id,timer_name,started_at,stopped_at,duration_seconds")
     }
 
-    func testRowFormatIncludesDurationInSeconds() {
+    func testRowFormatIncludesIdAndDuration() {
+        let id = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
         let csv = CSVExporter.makeCSV(
-            from: [entry(name: "Work", start: 1_700_000_000, durationSeconds: 3661)],
+            from: [entry(name: "Work/Meetings/Standup", start: 1_700_000_000, durationSeconds: 3661, id: id)],
             dateFormatter: utc
         )
         let expected = """
-        timer_name,started_at,stopped_at,duration_seconds
-        Work,2023-11-14T22:13:20Z,2023-11-14T23:14:21Z,3661
+        timer_id,timer_name,started_at,stopped_at,duration_seconds
+        11111111-2222-3333-4444-555555555555,Work/Meetings/Standup,2023-11-14T22:13:20Z,2023-11-14T23:14:21Z,3661
 
         """
         XCTAssertEqual(csv, expected)
@@ -48,11 +51,32 @@ final class CSVExporterTests: XCTestCase {
         let later = entry(name: "Later", start: 2_000, durationSeconds: 10)
         let earlier = entry(name: "Earlier", start: 1_000, durationSeconds: 10)
         let csv = CSVExporter.makeCSV(from: [later, earlier], dateFormatter: utc)
+        // Column index 1 is timer_name (0 is timer_id).
         let names = csv
             .split(separator: "\n")
             .dropFirst()                      // skip header
-            .map { $0.split(separator: ",").first.map(String.init) ?? "" }
+            .map { row -> String in
+                let cols = row.split(separator: ",", omittingEmptySubsequences: false)
+                return cols.count > 1 ? String(cols[1]) : ""
+            }
         XCTAssertEqual(names, ["Earlier", "Later"])
+    }
+
+    func testStableIdLetsRenamedTimerRunsBeGrouped() {
+        // Same id, different (folder) names over time -> still groupable by id.
+        let id = UUID()
+        let csv = CSVExporter.makeCSV(
+            from: [
+                entry(name: "Work/Standup", start: 1_000, durationSeconds: 10, id: id),
+                entry(name: "Work/Meetings/Standup", start: 2_000, durationSeconds: 10, id: id),
+            ],
+            dateFormatter: utc
+        )
+        let idColumns = csv
+            .split(separator: "\n")
+            .dropFirst()
+            .map { String($0.split(separator: ",")[0]) }
+        XCTAssertEqual(idColumns, [id.uuidString, id.uuidString])
     }
 
     func testNamesWithCommasAndQuotesAreEscaped() {
@@ -74,6 +98,7 @@ final class CSVExporterTests: XCTestCase {
         )
         let contents = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(contents.hasPrefix(CSVExporter.header))
+        XCTAssertTrue(contents.contains(",Work,"))
         XCTAssertTrue(contents.contains(",60\n"))
     }
 }

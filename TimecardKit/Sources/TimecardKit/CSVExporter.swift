@@ -4,20 +4,24 @@ import Foundation
 ///
 /// Each row represents a single run of a timer. Columns:
 ///
-/// | Column             | Meaning                                   |
-/// |--------------------|-------------------------------------------|
-/// | `timer_name`       | Name of the timer when the run was logged |
-/// | `started_at`       | ISO 8601 timestamp the run started        |
-/// | `stopped_at`       | ISO 8601 timestamp the run stopped        |
-/// | `duration_seconds` | Whole seconds between start and stop       |
+/// | Column             | Meaning                                          |
+/// |--------------------|--------------------------------------------------|
+/// | `timer_id`         | Stable UUID of the timer, preserved across renames/moves |
+/// | `timer_name`       | Full path/name of the timer when the run was logged |
+/// | `started_at`       | ISO 8601 timestamp the run started               |
+/// | `stopped_at`       | ISO 8601 timestamp the run stopped               |
+/// | `duration_seconds` | Whole seconds between start and stop             |
 ///
-/// Timestamps default to ISO 8601 with the local time-zone offset (e.g.
-/// `2026-06-05T09:00:00-07:00`), which is both human-readable and unambiguous
-/// when opened in a spreadsheet on your laptop. Only completed runs are
-/// exported; a timer that is still running has no stop time and is omitted.
+/// `timer_id` is the key for analysis on your laptop: because it never changes
+/// when a timer is renamed or moved between folders, you can group every run of
+/// the "same" timer even though `timer_name` (the folder path) may differ over
+/// time. Timestamps default to ISO 8601 with the local time-zone offset (e.g.
+/// `2026-06-05T09:00:00-07:00`), human-readable and unambiguous in a spreadsheet.
+/// Only completed runs are exported; a timer still running has no stop time and
+/// is omitted.
 public enum CSVExporter {
     /// Column header row, also documenting the schema for anyone reading the file.
-    public static let header = "timer_name,started_at,stopped_at,duration_seconds"
+    public static let header = "timer_id,timer_name,started_at,stopped_at,duration_seconds"
 
     /// Builds the full CSV document (header + one row per entry, sorted by start
     /// time ascending). The returned string ends with a trailing newline.
@@ -28,6 +32,7 @@ public enum CSVExporter {
         var lines = [header]
         for entry in entries.sorted(by: { $0.startedAt < $1.startedAt }) {
             let fields = [
+                entry.timerID.uuidString,
                 escapeField(entry.timerName),
                 dateFormatter.string(from: entry.startedAt),
                 dateFormatter.string(from: entry.stoppedAt),

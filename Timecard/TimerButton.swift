@@ -10,6 +10,9 @@ struct TimerButton: View {
     let timer: TimerDefinition
     /// Whether this timer is the one currently running.
     let isActive: Bool
+    /// When `true`, show the timer's folder path above its name. Used in search
+    /// results (where timers from different folders are mixed) to disambiguate.
+    var showsFolderPath: Bool = false
     /// Invoked on tap; the caller starts/restarts this timer.
     let action: () -> Void
 
@@ -20,10 +23,23 @@ struct TimerButton: View {
     /// light colors, light text on dark ones.
     private var activeForeground: Color { timer.color.isLight ? .black : .white }
 
+    /// Folder path rendered as a breadcrumb, e.g. "Work › Meetings".
+    private var folderBreadcrumb: String {
+        timer.folderComponents.joined(separator: " › ")
+    }
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Text(timer.name)
+            VStack(spacing: 4) {
+                if showsFolderPath && !timer.folderComponents.isEmpty {
+                    Text(folderBreadcrumb)
+                        .font(.caption2)
+                        .opacity(0.7)
+                        .lineLimit(1)
+                }
+                // Show only the leaf name; folders live in the breadcrumb above
+                // (or in the surrounding navigation when browsing).
+                Text(timer.displayName)
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -33,6 +49,7 @@ struct TimerButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 72)
             .padding(.vertical, 8)
+            .padding(.horizontal, 6)
             // Running timer: solid color. Idle: a light tint of the same color
             // so each timer's color is visible in both states.
             .background(isActive ? color : color.opacity(0.18))
@@ -46,6 +63,55 @@ struct TimerButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(timer.name)
         .accessibilityHint(isActive ? "Running. Double tap to restart." : "Double tap to start.")
+    }
+}
+
+/// A tappable folder cell in the drill-down browser. Opens the folder when
+/// tapped; the optional context menu lets the folder be renamed.
+struct FolderCell: View {
+    let name: String
+    /// Count of immediate items (subfolders + timers) shown as a subtitle.
+    let itemCount: Int
+    let action: () -> Void
+    var onRename: (() -> Void)?
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "folder.fill")
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    Text("^[\(itemCount) item](inflect: true)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .padding(.horizontal, 14)
+            .background(Color(.secondarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color(.separator), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if let onRename {
+                Button { onRename() } label: { Label("Rename Folder", systemImage: "pencil") }
+            }
+        }
+        .accessibilityLabel("\(name) folder, \(itemCount) items")
+        .accessibilityHint("Double tap to open.")
     }
 }
 

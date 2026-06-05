@@ -3,14 +3,30 @@ import TimecardKit
 
 /// The timer-management sheet, reached from the **Edit** button.
 ///
-/// Lets the user add, rename, delete, and reorder timers. All edits go straight
-/// to the ``TimecardStore``, which persists them immediately.
+/// Lets the user add, rename, delete, reorder, recolor, and organize timers into
+/// folders. Folders are expressed in the name itself using "/" (e.g.
+/// `Work/Meetings/Standup`); editing a timer's path here is how you move it
+/// between folders. All edits go straight to the ``TimecardStore``, which
+/// persists them immediately.
 struct EditTimersView: View {
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.dismiss) private var dismiss
 
+    /// Folder to pre-fill new timers into (the folder being browsed on the home
+    /// screen), so adding while inside a folder keeps them there.
+    let defaultFolder: [String]
+
     /// Text for the "add timer" field.
-    @State private var newTimerName = ""
+    @State private var newTimerName: String
+
+    init(defaultFolder: [String] = []) {
+        self.defaultFolder = defaultFolder
+        // Seed the add field with the current folder prefix, e.g. "Work/Meetings/".
+        let prefix = defaultFolder.isEmpty
+            ? ""
+            : defaultFolder.joined(separator: "/") + "/"
+        _newTimerName = State(initialValue: prefix)
+    }
 
     var body: some View {
         NavigationStack {
@@ -30,16 +46,13 @@ struct EditTimersView: View {
                 } header: {
                     Text("Timers")
                 } footer: {
-                    if store.timers.isEmpty {
-                        Text("Add a timer below to get started.")
-                    } else {
-                        Text("Swipe a timer to delete it, or use Edit to reorder.")
-                    }
+                    Text("Use “/” to put a timer in a folder, e.g. Work/Meetings/Standup. Swipe to delete; tap Edit to reorder.")
                 }
 
                 Section("Add Timer") {
                     HStack {
-                        TextField("Name", text: $newTimerName)
+                        TextField("Name or Folder/Name", text: $newTimerName)
+                            .autocorrectionDisabled()
                             .onSubmit(addTimer)
                         Button("Add", action: addTimer)
                             .disabled(trimmedNewName.isEmpty)
@@ -66,7 +79,8 @@ struct EditTimersView: View {
     private func addTimer() {
         guard !trimmedNewName.isEmpty else { return }
         store.addTimer(name: trimmedNewName)
-        newTimerName = ""
+        // Reset back to the folder prefix so you can add several in a row.
+        newTimerName = defaultFolder.isEmpty ? "" : defaultFolder.joined(separator: "/") + "/"
     }
 
     private func deleteTimers(at offsets: IndexSet) {
@@ -103,7 +117,8 @@ private struct TimerEditRow: View {
         HStack(spacing: 12) {
             ColorPicker("Timer color", selection: colorBinding, supportsOpacity: false)
                 .labelsHidden()
-            TextField("Name", text: $name)
+            TextField("Folder/Name", text: $name)
+                .autocorrectionDisabled()
                 .onChange(of: name) { _, newValue in
                     onRename(newValue)
                 }

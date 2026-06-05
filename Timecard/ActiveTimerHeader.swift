@@ -28,10 +28,22 @@ struct ActiveTimerHeader: View {
         (runningTimer?.color.isLight ?? false) ? .black : .white
     }
 
+    /// The running timer's path, parsed from the active run's stored name.
+    private var runningPath: TimerPath? {
+        store.activeRun.map { TimerPath($0.timerName) }
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             if let run = store.activeRun {
-                Text(run.timerName)
+                // Folder breadcrumb above the leaf name, when the timer is nested.
+                if let folders = runningPath?.folderComponents, !folders.isEmpty {
+                    Text(folders.joined(separator: " › "))
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                        .foregroundStyle(bandForeground.opacity(0.85))
+                }
+                Text(runningPath?.displayName ?? run.timerName)
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
                     .foregroundStyle(bandForeground)

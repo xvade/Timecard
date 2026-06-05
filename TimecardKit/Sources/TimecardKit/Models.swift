@@ -44,6 +44,20 @@ public struct TimerDefinition: Identifiable, Codable, Equatable, Hashable {
         color = try container.decodeIfPresent(TimerColor.self, forKey: .color) ?? .default
         createdAt = try container.decode(Date.self, forKey: .createdAt)
     }
+
+    // MARK: Folder path
+
+    /// The timer's location in the folder hierarchy, parsed from ``name``.
+    /// `name` is stored as a `"Folder/Sub/Leaf"` path; folders are derived from
+    /// it. See ``TimerPath``.
+    public var path: TimerPath { TimerPath(name) }
+
+    /// The leaf name shown to the user (the part after the last `/`).
+    public var displayName: String { path.displayName }
+
+    /// The folders enclosing this timer, e.g. `["Work", "Meetings"]`. Empty when
+    /// the timer is at the root.
+    public var folderComponents: [String] { path.folderComponents }
 }
 
 // MARK: - TimeEntry

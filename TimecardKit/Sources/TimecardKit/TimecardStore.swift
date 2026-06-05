@@ -63,13 +63,37 @@ public final class TimecardStore: ObservableObject {
     /// Whether a timer is currently running.
     public var isRunning: Bool { data.activeRun != nil }
 
-    /// Timers whose name matches `query`, case- and diacritic-insensitively,
-    /// preserving display order. An empty or whitespace-only query returns all
-    /// timers. Backs the home screen's search field.
+    /// Timers whose full path matches `query`, case- and diacritic-insensitively,
+    /// preserving display order. Matching the whole path means a folder name
+    /// ("meetings") or a leaf ("standup") both find `Work/Meetings/Standup`. An
+    /// empty or whitespace-only query returns all timers. Backs the home screen's
+    /// global search field.
     public func timers(matching query: String) -> [TimerDefinition] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return data.timers }
         return data.timers.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    /// The immediate contents of the folder at `folderPath` (use `[]` for the
+    /// root): the names of direct subfolders and the timers sitting directly in
+    /// the folder. Powers the home screen's drill-down browser. Subfolders are
+    /// listed in first-appearance order; timers in their stored order.
+    public func contents(ofFolder folderPath: [String]) -> FolderContents {
+        var subfolders: [String] = []
+        var timersHere: [TimerDefinition] = []
+        for timer in data.timers {
+            let comps = timer.path.components
+            // Skip anything not under this folder.
+            guard comps.count > folderPath.count,
+                  Array(comps.prefix(folderPath.count)) == folderPath else { continue }
+            if comps.count == folderPath.count + 1 {
+                timersHere.append(timer)            // a timer directly in this folder
+            } else {
+                let child = comps[folderPath.count] // an immediate subfolder
+                if !subfolders.contains(child) { subfolders.append(child) }
+            }
+        }
+        return FolderContents(subfolders: subfolders, timers: timersHere)
     }
 
     // MARK: Timer control
@@ -114,14 +138,18 @@ public final class TimecardStore: ObservableObject {
 
     // MARK: Editing timers
 
-    /// Adds a new timer and returns it. Blank names fall back to "Untitled".
-    /// When no color is given, one is auto-assigned from the palette so new
-    /// timers look distinct.
+    /// Adds a new timer and returns it. The name may be a folder path
+    /// (`"Work/Meetings/Standup"`); it is normalized before storing. Blank names
+    /// fall back to "Untitled". When no color is given, one is auto-assigned from
+    /// the palette so new timers look distinct.
+    ///
+    /// The returned timer carries a fresh, stable ``TimerDefinition/id`` that is
+    /// preserved across later renames and folder moves.
     @discardableResult
     public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = TimerPath(name)
         let timer = TimerDefinition(
-            name: trimmed.isEmpty ? "Untitled" : trimmed,
+            name: path.isEmpty ? "Untitled" : path.rawValue,
             color: color ?? TimerColor.preset(forIndex: data.timers.count),
             createdAt: now()
         )
@@ -145,17 +173,50 @@ public final class TimecardStore: ObservableObject {
         persist()
     }
 
-    /// Renames the timer with `id`. Blank names are ignored. If the renamed timer
-    /// is currently running, the active run's name is updated too so the header
-    /// reflects the change. Past entries keep the name they were recorded under.
+    /// Renames (and/or moves) the timer with `id`. The new name may be a folder
+    /// path (`"Work/Meetings/Standup"`), which also moves the timer between
+    /// folders; it is normalized before storing. Blank names are ignored, and the
+    /// timer's stable `id` is unchanged. If the timer is currently running, the
+    /// active run's name is updated too so the header reflects the change. Past
+    /// entries keep the name they were recorded under.
     public func renameTimer(_ id: UUID, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
-        data.timers[index].name = trimmed
+        let path = TimerPath(name)
+        guard !path.isEmpty, let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
+        data.timers[index].name = path.rawValue
         if data.activeRun?.timerID == id {
-            data.activeRun?.timerName = trimmed
+            data.activeRun?.timerName = path.rawValue
         }
         persist()
+    }
+
+    /// Renames a folder, re-pathing every timer inside it (and its subfolders)
+    /// while preserving each timer's stable `id`. For example renaming the folder
+    /// `["Work", "Meetings"]` to "Syncs" turns `Work/Meetings/Standup` into
+    /// `Work/Syncs/Standup`.
+    ///
+    /// `newName` may itself contain `/` to move the folder deeper. Blank names,
+    /// an empty `folderPath`, or a folder that matches nothing are ignored.
+    public func renameFolder(_ folderPath: [String], to newName: String) {
+        let oldFolder = TimerPath(components: folderPath).components
+        let newLeaf = TimerPath(newName)
+        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return }
+        let newFolder = Array(oldFolder.dropLast()) + newLeaf.components
+
+        var changed = false
+        for index in data.timers.indices {
+            let comps = data.timers[index].path.components
+            // A timer is *inside* the folder if its path strictly extends it.
+            guard comps.count > oldFolder.count,
+                  Array(comps.prefix(oldFolder.count)) == oldFolder else { continue }
+            let rebased = (newFolder + comps.dropFirst(oldFolder.count))
+                .joined(separator: TimerPath.separator)
+            data.timers[index].name = rebased
+            if data.activeRun?.timerID == data.timers[index].id {
+                data.activeRun?.timerName = rebased
+            }
+            changed = true
+        }
+        if changed { persist() }
     }
 
     /// Removes the timer with `id`. If it is currently running, its run is
