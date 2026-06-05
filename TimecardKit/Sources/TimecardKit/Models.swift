@@ -1,0 +1,144 @@
+import Foundation
+
+// MARK: - TimerDefinition
+
+/// A timer the user can start from the home screen (e.g. "Work", "Email").
+///
+/// A definition is identified by a stable `id` rather than its name, so that a
+/// timer can be renamed without breaking the link to the runs it produced.
+/// New optional fields (color, icon, default category, …) can be added later
+/// without affecting stored data, thanks to the tolerant decoding in
+/// ``TimecardData``.
+public struct TimerDefinition: Identifiable, Codable, Equatable, Hashable {
+    /// Stable identity, preserved across renames.
+    public let id: UUID
+    /// User-facing label shown on the button.
+    public var name: String
+    /// When the timer was first created. Useful for sorting / debugging.
+    public let createdAt: Date
+
+    public init(id: UUID = UUID(), name: String, createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - TimeEntry
+
+/// One completed run of a timer — the unit that becomes a single CSV row on
+/// export. It records when the run started, when it stopped, and the name of
+/// the timer at the moment it was recorded.
+///
+/// `timerName` is captured as a snapshot so that historical exports keep the
+/// name the run was logged under, even if the timer is later renamed or deleted.
+public struct TimeEntry: Identifiable, Codable, Equatable, Hashable {
+    public let id: UUID
+    /// The timer this run belongs to (stable across renames). Retained so future
+    /// features can group/filter by timer even after a rename.
+    public let timerID: UUID
+    /// The timer's name captured when this run was recorded.
+    public var timerName: String
+    public let startedAt: Date
+    public let stoppedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        timerID: UUID,
+        timerName: String,
+        startedAt: Date,
+        stoppedAt: Date
+    ) {
+        self.id = id
+        self.timerID = timerID
+        self.timerName = timerName
+        self.startedAt = startedAt
+        self.stoppedAt = stoppedAt
+    }
+
+    /// Length of the run in seconds. Never negative for well-formed entries.
+    public var duration: TimeInterval { stoppedAt.timeIntervalSince(startedAt) }
+}
+
+// MARK: - ActiveRun
+
+/// The timer that is currently running, if any.
+///
+/// This is persisted alongside completed entries so an in-progress run survives
+/// the app being backgrounded or terminated: on relaunch the elapsed time is
+/// simply recomputed from `startedAt`, so the timer appears to keep running.
+public struct ActiveRun: Codable, Equatable {
+    public let timerID: UUID
+    /// Snapshot of the timer's name; updated if the running timer is renamed so
+    /// the header reflects the change immediately.
+    public var timerName: String
+    public let startedAt: Date
+
+    public init(timerID: UUID, timerName: String, startedAt: Date) {
+        self.timerID = timerID
+        self.timerName = timerName
+        self.startedAt = startedAt
+    }
+
+    /// Seconds elapsed since the run started, as of `date` (defaults to now).
+    public func elapsed(asOf date: Date = Date()) -> TimeInterval {
+        max(0, date.timeIntervalSince(startedAt))
+    }
+
+    /// Turns the in-progress run into a completed ``TimeEntry`` stopped at `date`.
+    public func makeEntry(stoppedAt date: Date) -> TimeEntry {
+        TimeEntry(
+            timerID: timerID,
+            timerName: timerName,
+            startedAt: startedAt,
+            stoppedAt: date
+        )
+    }
+}
+
+// MARK: - TimecardData
+
+/// The root document that gets persisted to disk as JSON.
+///
+/// `schemaVersion` is stored so future versions can detect and migrate older
+/// files. Decoding is deliberately tolerant — missing fields fall back to
+/// sensible defaults — so that a file written by a newer build (with extra
+/// fields) or an older build (missing newer fields) still loads instead of
+/// throwing. This keeps the format forward- and backward-compatible.
+public struct TimecardData: Codable, Equatable {
+    /// Bump this when the on-disk shape changes in a way that needs migration.
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var timers: [TimerDefinition]
+    /// Completed runs, conventionally kept in start order.
+    public var entries: [TimeEntry]
+    /// The run in progress, or `nil` when idle.
+    public var activeRun: ActiveRun?
+
+    public init(
+        schemaVersion: Int = currentSchemaVersion,
+        timers: [TimerDefinition] = [],
+        entries: [TimeEntry] = [],
+        activeRun: ActiveRun? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.timers = timers
+        self.entries = entries
+        self.activeRun = activeRun
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, timers, entries, activeRun
+    }
+
+    // Tolerant decoding: any absent field uses its default rather than failing.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion)
+            ?? Self.currentSchemaVersion
+        timers = try container.decodeIfPresent([TimerDefinition].self, forKey: .timers) ?? []
+        entries = try container.decodeIfPresent([TimeEntry].self, forKey: .entries) ?? []
+        activeRun = try container.decodeIfPresent(ActiveRun.self, forKey: .activeRun)
+    }
+}

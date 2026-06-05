@@ -1,0 +1,142 @@
+import SwiftUI
+import TimecardKit
+
+/// The home screen.
+///
+/// Layout, top to bottom:
+/// 1. ``ActiveTimerHeader`` — the running timer's name and live elapsed time.
+/// 2. A grid of user-defined timer buttons (empty to start with).
+/// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
+///
+/// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
+struct ContentView: View {
+    @EnvironmentObject private var store: TimecardStore
+
+    /// Presents the timer-management sheet.
+    @State private var isEditing = false
+    /// The staged CSV file to share, if any. Non-nil drives the share sheet.
+    @State private var exportDocument: ExportDocument?
+
+    /// Periodic safety-net save. Fires every five minutes; we only write when a
+    /// timer is actually running. Writing a small JSON file that rarely is
+    /// negligible for battery, and the start of a run is already saved
+    /// immediately, so this is just belt-and-suspenders against data loss.
+    private let autosaveTimer = Timer.publish(every: 300, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ActiveTimerHeader()
+                    .padding(.vertical, 28)
+
+                Divider()
+
+                ScrollView {
+                    if store.timers.isEmpty {
+                        emptyState
+                    } else {
+                        timerGrid
+                    }
+                }
+
+                StopButton()
+                    .padding()
+            }
+            .navigationTitle("Timecard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Edit") { isEditing = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: prepareExport) {
+                        Label("Export", systemImage: "square.and.arrow.up")
+                    }
+                    // Nothing to export until at least one run has completed.
+                    .disabled(store.entries.isEmpty)
+                }
+            }
+            .sheet(isPresented: $isEditing) {
+                EditTimersView()
+                    .environmentObject(store)
+            }
+            .sheet(item: $exportDocument) { document in
+                ShareSheet(items: [document.url])
+            }
+            .onReceive(autosaveTimer) { _ in
+                if store.isRunning { store.autosave() }
+            }
+        }
+    }
+
+    // MARK: Subviews
+
+    /// Shown before the user has created any timers.
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "timer")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+            Text("No timers yet")
+                .font(.headline)
+            Text("Tap **Edit** to add your first timer.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 64)
+    }
+
+    /// The grid of tappable timer buttons.
+    private var timerGrid: some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
+            spacing: 12
+        ) {
+            ForEach(store.timers) { timer in
+                TimerButton(
+                    timer: timer,
+                    isActive: store.activeRun?.timerID == timer.id
+                ) {
+                    store.startTimer(timer.id)
+                }
+            }
+        }
+        .padding()
+    }
+
+    // MARK: Export
+
+    /// Writes the current entries to a timestamped CSV in the temp directory and
+    /// triggers the system share sheet (AirDrop, Messages, Save to Files, …).
+    private func prepareExport() {
+        let filename = "Timecard-\(Self.fileTimestamp.string(from: Date())).csv"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        do {
+            try CSVExporter.write(entries: store.entries, to: url)
+            exportDocument = ExportDocument(url: url)
+        } catch {
+            // Export is best-effort; the underlying data is untouched on failure.
+            // A production app could surface an alert here.
+        }
+    }
+
+    /// Filename-safe timestamp, e.g. `20260605-091500`.
+    private static let fileTimestamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
+}
+
+/// Identifiable wrapper so a freshly generated export file can drive a
+/// `.sheet(item:)` presentation.
+private struct ExportDocument: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+#Preview {
+    ContentView()
+        .environmentObject(TimecardStore.previewStore())
+}

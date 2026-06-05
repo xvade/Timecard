@@ -1,0 +1,194 @@
+import XCTest
+@testable import TimecardKit
+
+/// Exercises the core timer rules and persistence behavior of ``TimecardStore``.
+/// A controllable clock makes every assertion about timing deterministic.
+final class TimecardStoreTests: XCTestCase {
+    /// Mutable clock the store reads `now` from.
+    private var clock: Date!
+    private var storage: InMemoryTimecardStorage!
+    private var store: TimecardStore!
+
+    private let epoch = Date(timeIntervalSince1970: 1_700_000_000)
+
+    override func setUp() {
+        super.setUp()
+        clock = epoch
+        storage = InMemoryTimecardStorage()
+        store = TimecardStore(storage: storage, now: { self.clock })
+    }
+
+    /// Advances the injected clock and returns the new value.
+    @discardableResult
+    private func advance(by seconds: TimeInterval) -> Date {
+        clock = clock.addingTimeInterval(seconds)
+        return clock
+    }
+
+    // MARK: Adding / editing
+
+    func testAddTimerAppendsAndPersists() {
+        let before = storage.saveCount
+        let timer = store.addTimer(name: "Work")
+        XCTAssertEqual(store.timers.map(\.name), ["Work"])
+        XCTAssertEqual(storage.stored.timers.first?.id, timer.id)
+        XCTAssertEqual(storage.saveCount, before + 1, "adding a timer should persist")
+    }
+
+    func testAddTimerTrimsAndDefaultsBlankName() {
+        let trimmed = store.addTimer(name: "  Email  ")
+        XCTAssertEqual(trimmed.name, "Email")
+        let blank = store.addTimer(name: "   ")
+        XCTAssertEqual(blank.name, "Untitled")
+    }
+
+    func testRenameTimerUpdatesDefinitionAndIgnoresBlank() {
+        let timer = store.addTimer(name: "Work")
+        store.renameTimer(timer.id, to: "Deep Work")
+        XCTAssertEqual(store.timers.first?.name, "Deep Work")
+
+        store.renameTimer(timer.id, to: "   ")
+        XCTAssertEqual(store.timers.first?.name, "Deep Work", "blank rename is ignored")
+    }
+
+    func testRenameRunningTimerUpdatesActiveRunButNotPastEntries() {
+        let timer = store.addTimer(name: "Work")
+        store.startTimer(timer.id)
+        advance(by: 60)
+        store.stopTimer()                      // one completed entry under "Work"
+        store.startTimer(timer.id)             // now running again
+
+        store.renameTimer(timer.id, to: "Focus")
+        XCTAssertEqual(store.activeRun?.timerName, "Focus", "running header updates live")
+        XCTAssertEqual(store.entries.first?.timerName, "Work", "history keeps original name")
+    }
+
+    // MARK: Starting / stopping
+
+    func testStartTimerSetsActiveRun() {
+        let timer = store.addTimer(name: "Work")
+        store.startTimer(timer.id)
+        XCTAssertEqual(store.activeRun?.timerID, timer.id)
+        XCTAssertEqual(store.activeRun?.startedAt, epoch)
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testStartingUnknownTimerDoesNothing() {
+        store.startTimer(UUID())
+        XCTAssertNil(store.activeRun)
+        XCTAssertTrue(store.timers.isEmpty)
+    }
+
+    func testSwitchingTimersRecordsPreviousRun() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+
+        store.startTimer(work.id)
+        advance(by: 90)
+        store.startTimer(email.id)             // switch stops "Work"
+
+        XCTAssertEqual(store.activeRun?.timerID, email.id)
+        XCTAssertEqual(store.entries.count, 1)
+        let recorded = store.entries[0]
+        XCTAssertEqual(recorded.timerID, work.id)
+        XCTAssertEqual(recorded.duration, 90)
+        XCTAssertEqual(recorded.startedAt, epoch)
+        XCTAssertEqual(recorded.stoppedAt, epoch.addingTimeInterval(90))
+    }
+
+    func testRestartingActiveTimerRecordsRunAndStartsFresh() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 120)
+        store.startTimer(work.id)              // tap the running timer -> restart
+
+        XCTAssertEqual(store.entries.count, 1, "previous run recorded")
+        XCTAssertEqual(store.entries[0].duration, 120)
+        XCTAssertEqual(store.activeRun?.timerID, work.id, "a new run is in progress")
+        XCTAssertEqual(store.activeRun?.startedAt, epoch.addingTimeInterval(120))
+    }
+
+    func testStopTimerRecordsRunAndGoesIdle() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 45)
+        store.stopTimer()
+
+        XCTAssertNil(store.activeRun)
+        XCTAssertFalse(store.isRunning)
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].duration, 45)
+    }
+
+    func testStopWhenIdleIsNoOp() {
+        let before = storage.saveCount
+        store.stopTimer()
+        XCTAssertNil(store.activeRun)
+        XCTAssertEqual(storage.saveCount, before, "no state change, no save")
+    }
+
+    func testStopBeforeStartNeverProducesNegativeDuration() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        // Simulate a backwards clock change: stop "earlier" than start.
+        store.stopTimer(at: epoch.addingTimeInterval(-30))
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].duration, 0, "clamped to zero, not negative")
+    }
+
+    // MARK: Removing
+
+    func testRemoveRunningTimerRecordsItsRunThenRemoves() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 30)
+        store.removeTimer(work.id)
+
+        XCTAssertTrue(store.timers.isEmpty)
+        XCTAssertNil(store.activeRun, "removed running timer is stopped")
+        XCTAssertEqual(store.entries.count, 1, "its run is preserved in history")
+        XCTAssertEqual(store.entries[0].duration, 30)
+    }
+
+    func testRemoveIdleTimerKeepsHistory() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 10)
+        store.stopTimer()
+        store.removeTimer(work.id)
+
+        XCTAssertTrue(store.timers.isEmpty)
+        XCTAssertEqual(store.entries.count, 1, "history survives deleting the timer")
+    }
+
+    // MARK: Reordering
+
+    func testMoveTimersReorders() {
+        let a = store.addTimer(name: "A")
+        let b = store.addTimer(name: "B")
+        let c = store.addTimer(name: "C")
+        store.moveTimers(fromOffsets: IndexSet(integer: 0), toOffset: 3) // A to end
+        XCTAssertEqual(store.timers.map(\.id), [b.id, c.id, a.id])
+    }
+
+    // MARK: Persistence / loading
+
+    func testStateReloadsFromStorage() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+
+        // A fresh store reading the same storage should see the running timer,
+        // proving an in-progress run survives an app restart.
+        let reloaded = TimecardStore(storage: storage, now: { self.clock })
+        XCTAssertEqual(reloaded.timers.map(\.id), [work.id])
+        XCTAssertEqual(reloaded.activeRun?.timerID, work.id)
+    }
+
+    func testAutosaveWritesCurrentState() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        let before = storage.saveCount
+        store.autosave()
+        XCTAssertEqual(storage.saveCount, before + 1)
+    }
+}

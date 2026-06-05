@@ -1,0 +1,108 @@
+# Timecard
+
+A simple, single-tasking time tracker for iOS. One timer runs at a time; tap a
+timer to switch to it, and export your history as CSV to your laptop.
+
+## Features
+
+- **Live header** — the running timer's name and elapsed time (`HH:MM:SS`),
+  updating every second, pinned to the top of the screen.
+- **Timer buttons** — a grid of timers you define. Tapping one stops whatever
+  was running (recording that run) and starts the tapped timer. Tapping the
+  timer that's already running **restarts** it (records the current run and
+  begins a fresh one).
+- **Fixed Stop button** — always present, not user-editable; ends the current
+  run and leaves the app idle.
+- **Edit** — add, rename, delete, and reorder your timers.
+- **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
+  "Save to Files", etc.
+- **Durable** — state is saved on every change, when the app backgrounds, and on
+  a 5-minute safety-net timer while running. An in-progress timer resumes
+  automatically if the app is relaunched.
+- **Light & dark mode** — follows the system appearance automatically (the UI is
+  built entirely from semantic system colors).
+
+## Project layout
+
+```
+Timecard/
+├── Timecard.xcodeproj         # The iOS app project (open this)
+├── Timecard/                  # App target — SwiftUI UI layer
+│   ├── TimecardApp.swift      #   App entry point; owns the store
+│   ├── ContentView.swift      #   Home screen (header + grid + stop + toolbar)
+│   ├── ActiveTimerHeader.swift#   Running timer name + live clock
+│   ├── TimerButton.swift      #   One tappable timer in the grid
+│   ├── StopButton.swift       #   Fixed "Stop current timer" control
+│   ├── EditTimersView.swift   #   Add / rename / delete / reorder sheet
+│   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
+│   ├── PreviewSupport.swift   #   Sample data for Xcode previews
+│   └── Assets.xcassets        #   App icon + accent color placeholders
+└── TimecardKit/               # Local Swift package — all logic, no UI
+    ├── Sources/TimecardKit/
+    │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
+    │   ├── TimecardStore.swift#   Business rules + persistence orchestration
+    │   ├── TimecardStorage.swift  # File + in-memory persistence backends
+    │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
+    │   └── DurationFormatter.swift# HH:MM:SS formatting
+    └── Tests/TimecardKitTests/#   Unit tests for all of the above
+```
+
+The logic lives in **`TimecardKit`**, separate from the SwiftUI views, so it can
+be unit-tested in isolation and reused later (e.g. by a widget or watch app).
+
+## Build & run
+
+1. Open `Timecard.xcodeproj` in Xcode (26.x or newer).
+2. Select the **Timecard** scheme and an iOS 17+ simulator or your device.
+3. To run on a physical device, set your signing team under
+   *Signing & Capabilities* (the project uses automatic signing; no team is
+   committed).
+4. Press **Run** (⌘R).
+
+> The app targets **iOS 17**.
+
+## Running the tests
+
+The test suite covers the timer rules, CSV formatting/escaping, duration
+formatting, and the persistence round-trip.
+
+- **Command line (fastest):**
+  ```sh
+  cd TimecardKit && swift test
+  ```
+- **In Xcode:** select the **TimecardKit** scheme and press ⌘U.
+
+## Export format
+
+Each completed run is one CSV row. Columns:
+
+| Column             | Example                       | Notes                                  |
+|--------------------|-------------------------------|----------------------------------------|
+| `timer_name`       | `Work`                        | RFC 4180-quoted if it contains `,"`/newline |
+| `started_at`       | `2026-06-05T09:00:00-07:00`   | ISO 8601, local time with offset       |
+| `stopped_at`       | `2026-06-05T11:30:00-07:00`   | ISO 8601, local time with offset       |
+| `duration_seconds` | `9000`                        | whole seconds                          |
+
+Only **completed** runs are exported — a timer that is still running has no stop
+time. Stop (or switch) the timer before exporting to include the latest run.
+
+## Design notes & extensibility
+
+- **One source of truth.** `TimecardStore` owns all state and the rules for
+  mutating it; views are thin and just call into it.
+- **Stable identities.** Runs reference a timer's `id`, not its name, so renaming
+  or deleting a timer never corrupts history. Each run also snapshots the name it
+  was logged under.
+- **Forward-compatible storage.** The on-disk JSON carries a `schemaVersion`, and
+  decoding tolerates missing fields — so older/newer files still load. New
+  optional fields (timer colors, categories, notes, tags…) can be added without a
+  migration.
+- **Pluggable persistence.** `TimecardStorage` is a protocol; the app uses a
+  JSON file in Documents, tests use an in-memory backend, and iCloud/a database
+  could be dropped in later.
+- **Battery-friendly saving.** Because a run's start time is persisted the moment
+  it begins, durability is effectively immediate. The 5-minute autosave and the
+  save-on-background are cheap safety nets (one small JSON write), not a busy
+  loop.
+- **Testable timing.** The store takes an injectable clock, so every timing rule
+  is verified deterministically.
