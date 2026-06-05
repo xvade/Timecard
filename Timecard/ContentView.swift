@@ -31,7 +31,7 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 ActiveTimerHeader()
-                    .padding(.vertical, 28)
+                    .padding(.vertical, 12)
 
                 Divider()
 

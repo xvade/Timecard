@@ -9,12 +9,32 @@ import TimecardKit
 struct ActiveTimerHeader: View {
     @EnvironmentObject private var store: TimecardStore
 
+    /// The definition for the running timer, if any — used to read its color.
+    /// (A running timer always still exists in the list, since deleting one
+    /// stops it.)
+    private var runningTimer: TimerDefinition? {
+        guard let run = store.activeRun else { return nil }
+        return store.timers.first { $0.id == run.timerID }
+    }
+
+    /// Color to fill the header band with while a timer runs; `nil` when idle.
+    private var bandColor: Color? {
+        guard store.activeRun != nil else { return nil }
+        return runningTimer.map { Color($0.color) } ?? .accentColor
+    }
+
+    /// Legible text/icon color on top of `bandColor`.
+    private var bandForeground: Color {
+        (runningTimer?.color.isLight ?? false) ? .black : .white
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             if let run = store.activeRun {
                 Text(run.timerName)
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
+                    .foregroundStyle(bandForeground)
 
                 // Re-render once per second to advance the elapsed clock.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -22,6 +42,7 @@ struct ActiveTimerHeader: View {
                         .font(.system(size: 56, weight: .bold, design: .monospaced))
                         .monospacedDigit()
                         .contentTransition(.numericText())
+                        .foregroundStyle(bandForeground)
                 }
             } else {
                 Text("No timer running")
@@ -33,7 +54,16 @@ struct ActiveTimerHeader: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .padding(.horizontal, 16)
+        // The band takes on the running timer's color, matching its button.
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(bandColor ?? .clear)
+        )
+        .padding(.horizontal)
         .animation(.default, value: store.activeRun?.timerID)
+        .animation(.default, value: bandColor)
     }
 }
 

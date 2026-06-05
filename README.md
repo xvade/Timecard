@@ -6,7 +6,8 @@ timer to switch to it, and export your history as CSV to your laptop.
 ## Features
 
 - **Live header** — the running timer's name and elapsed time (`HH:MM:SS`),
-  updating every second, pinned to the top of the screen.
+  updating every second, pinned to the top of the screen in a band tinted with
+  the running timer's color.
 - **Timer buttons** — a grid of timers you define. Tapping one stops whatever
   was running (recording that run) and starts the tapped timer. Tapping the
   timer that's already running **restarts** it (records the current run and
