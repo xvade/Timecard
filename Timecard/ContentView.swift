@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var isEditing = false
     /// The staged CSV file to share, if any. Non-nil drives the share sheet.
     @State private var exportDocument: ExportDocument?
+    /// Drives the "backup saved" confirmation after a manual backup.
+    @State private var didBackUp = false
 
     /// Periodic safety-net save. Fires every five minutes; we only write when a
     /// timer is actually running. Writing a small JSON file that rarely is
@@ -49,10 +51,17 @@ struct ContentView: View {
                     Button("Edit") { isEditing = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: prepareExport) {
-                        Label("Export", systemImage: "square.and.arrow.up")
+                    Menu {
+                        Button(action: prepareExport) {
+                            Label("Share CSV…", systemImage: "square.and.arrow.up")
+                        }
+                        Button(action: backUpNow) {
+                            Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
+                        }
+                    } label: {
+                        Label("Data", systemImage: "square.and.arrow.up")
                     }
-                    // Nothing to export until at least one run has completed.
+                    // Nothing to export or back up until a run has completed.
                     .disabled(store.entries.isEmpty)
                 }
             }
@@ -62,6 +71,11 @@ struct ContentView: View {
             }
             .sheet(item: $exportDocument) { document in
                 ShareSheet(items: [document.url])
+            }
+            .alert("Backup Saved", isPresented: $didBackUp) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Your run history was saved to Timecard-Backup.csv.\nFind it in Files › On My iPhone › Timecard.")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
@@ -106,6 +120,14 @@ struct ContentView: View {
     }
 
     // MARK: Export
+
+    /// Forces the automatic backup to refresh immediately, then confirms.
+    /// (Backups also happen on their own after every run; this is for peace of
+    /// mind before, say, deleting the app or handing off the phone.)
+    private func backUpNow() {
+        store.backupNow()
+        didBackUp = true
+    }
 
     /// Writes the current entries to a timestamped CSV in the temp directory and
     /// triggers the system share sheet (AirDrop, Messages, Save to Files, …).

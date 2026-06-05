@@ -105,7 +105,9 @@ folder. That folder is exposed (`UIFileSharingEnabled` +
   backups.
 
 The backup is refreshed after every run and on launch, and it's never
-overwritten with an empty file. It's `.csv` in the same format as Export.
+overwritten with an empty file. It's `.csv` in the same format as Export. You
+can also force it from the toolbar menu (top right) → **Back Up Now** — handy
+before deleting the app or handing off the phone.
 
 **Caveat:** these backups live in the app's own storage, so they survive
 re-signing and app updates but **not deleting the app**. For true off-device
