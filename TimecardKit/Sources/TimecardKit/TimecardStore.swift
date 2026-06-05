@@ -23,13 +23,21 @@ public final class TimecardStore: ObservableObject {
     @Published public private(set) var lastSaveError: Error?
 
     private let storage: TimecardStorage
+    private let backupWriter: BackupWriter?
     private let now: () -> Date
 
     /// - Parameters:
     ///   - storage: Where state is loaded from and saved to.
+    ///   - backupWriter: Optional out-of-band backup of recorded runs, refreshed
+    ///     automatically whenever a run completes. Pass `nil` to disable.
     ///   - now: Clock used for all timestamps; injectable for testing.
-    public init(storage: TimecardStorage, now: @escaping () -> Date = Date.init) {
+    public init(
+        storage: TimecardStorage,
+        backupWriter: BackupWriter? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
         self.storage = storage
+        self.backupWriter = backupWriter
         self.now = now
         // Load whatever was saved previously; fall back to an empty document so a
         // corrupt or missing file never prevents the app from launching.
@@ -66,13 +74,14 @@ public final class TimecardStore: ObservableObject {
     public func startTimer(_ id: UUID, at date: Date? = nil) {
         guard let timer = data.timers.first(where: { $0.id == id }) else { return }
         let timestamp = date ?? now()
-        recordActiveRun(stoppedAt: timestamp)
+        let recorded = recordActiveRun(stoppedAt: timestamp)
         data.activeRun = ActiveRun(
             timerID: timer.id,
             timerName: timer.name,
             startedAt: timestamp
         )
         persist()
+        if recorded { runBackup() }
     }
 
     /// Stops the current timer, recording its run, and leaves the app idle.
@@ -82,17 +91,21 @@ public final class TimecardStore: ObservableObject {
         guard data.activeRun != nil else { return }
         recordActiveRun(stoppedAt: date ?? now())
         persist()
+        runBackup()
     }
 
     /// Moves the active run into `entries` as a completed entry and clears it.
-    /// No-op when idle. Caller is responsible for persisting.
-    private func recordActiveRun(stoppedAt date: Date) {
-        guard let run = data.activeRun else { return }
+    /// Returns `true` if a run was recorded (so callers know to refresh the
+    /// backup). No-op when idle. Caller is responsible for persisting.
+    @discardableResult
+    private func recordActiveRun(stoppedAt date: Date) -> Bool {
+        guard let run = data.activeRun else { return false }
         // Guard against a stop time before the start (e.g. clock change): never
         // record a negative-length entry.
         let stop = max(date, run.startedAt)
         data.entries.append(run.makeEntry(stoppedAt: stop))
         data.activeRun = nil
+        return true
     }
 
     // MARK: Editing timers
@@ -123,11 +136,13 @@ public final class TimecardStore: ObservableObject {
     /// Removes the timer with `id`. If it is currently running, its run is
     /// recorded first so no tracked time is lost. Historical entries are kept.
     public func removeTimer(_ id: UUID, at date: Date? = nil) {
+        var recorded = false
         if data.activeRun?.timerID == id {
-            recordActiveRun(stoppedAt: date ?? now())
+            recorded = recordActiveRun(stoppedAt: date ?? now())
         }
         data.timers.removeAll { $0.id == id }
         persist()
+        if recorded { runBackup() }
     }
 
     /// Reorders timers, matching the semantics of SwiftUI's `onMove(perform:)`.
@@ -151,6 +166,19 @@ public final class TimecardStore: ObservableObject {
     /// CSV text for all completed runs, ready to share. See ``CSVExporter``.
     public func exportCSV() -> String {
         CSVExporter.makeCSV(from: data.entries)
+    }
+
+    // MARK: Backup
+
+    /// Refreshes the automatic backup with the current run history. Called after
+    /// every recorded run; also safe to call on launch to ensure the backup file
+    /// exists. No-op when no ``BackupWriter`` was provided.
+    public func backupNow() {
+        runBackup()
+    }
+
+    private func runBackup() {
+        backupWriter?.backup(entries: data.entries)
     }
 
     // MARK: Persistence

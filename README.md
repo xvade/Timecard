@@ -16,6 +16,9 @@ timer to switch to it, and export your history as CSV to your laptop.
 - **Edit** — add, rename, delete, and reorder your timers.
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
+- **Automatic backup** — every recorded run is also written to a CSV in the
+  app's Documents folder, which is exposed to the Files app and Finder so your
+  history is reachable without opening the app (see below).
 - **Durable** — state is saved on every change, when the app backgrounds, and on
   a 5-minute safety-net timer while running. An in-progress timer resumes
   automatically if the app is relaunched.
@@ -43,6 +46,7 @@ Timecard/
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
+    │   ├── BackupWriter.swift #   Automatic CSV backup of run history
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -85,6 +89,29 @@ Each completed run is one CSV row. Columns:
 
 Only **completed** runs are exported — a timer that is still running has no stop
 time. Stop (or switch) the timer before exporting to include the latest run.
+
+## Automatic backups
+
+So you never rely on remembering to export, every time a run is recorded the
+full history is written to **`Timecard-Backup.csv`** in the app's Documents
+folder. That folder is exposed (`UIFileSharingEnabled` +
+`LSSupportsOpeningDocumentsInPlace`), so you can reach the backup — and the raw
+`timecard.json` — without Xcode:
+
+- **On the phone:** Files app → Browse → On My iPhone → **Timecard**.
+- **From a Mac:** connect the phone, open Finder → the device → **Files** tab →
+  **Timecard**, and drag the CSV out. (Or just AirDrop via the Export button.)
+- The folder is also included in encrypted Finder/iTunes and iCloud device
+  backups.
+
+The backup is refreshed after every run and on launch, and it's never
+overwritten with an empty file. It's `.csv` in the same format as Export.
+
+**Caveat:** these backups live in the app's own storage, so they survive
+re-signing and app updates but **not deleting the app**. For true off-device
+safety, periodically copy a backup to iCloud Drive / your Mac. (A future version
+could sync to iCloud automatically — that needs a paid developer account for the
+iCloud entitlement, which is why it isn't the default.)
 
 ## Design notes & extensibility
 

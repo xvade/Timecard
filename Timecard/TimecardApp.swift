@@ -8,8 +8,13 @@ import TimecardKit
 /// timer resumes automatically when the app is relaunched.
 @main
 struct TimecardApp: App {
-    /// One store for the whole app, persisting to `timecard.json` in Documents.
-    @StateObject private var store = TimecardStore(storage: FileTimecardStorage.documentsStore())
+    /// One store for the whole app. State persists to `timecard.json` in
+    /// Documents, and every recorded run is auto-backed-up to
+    /// `Timecard-Backup.csv` in the same (Files-app-visible) directory.
+    @StateObject private var store = TimecardStore(
+        storage: FileTimecardStorage.documentsStore(),
+        backupWriter: CSVFileBackupWriter.documentsBackup()
+    )
 
     /// Tracks foreground/background transitions so we can flush state to disk.
     @Environment(\.scenePhase) private var scenePhase
@@ -18,6 +23,10 @@ struct TimecardApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
+                // Refresh the backup file on launch so it always exists and is
+                // up to date, even if it was removed or this is a new install
+                // restoring data.
+                .task { store.backupNow() }
         }
         .onChange(of: scenePhase) { _, phase in
             // Persist whenever we leave the foreground (backgrounded or about to
