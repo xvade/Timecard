@@ -2,7 +2,24 @@ import SwiftUI
 import TimecardKit
 import UniformTypeIdentifiers
 
-/// The home screen.
+/// Root container: two horizontally-paged screens. Page 0 is ``HomeView``;
+/// swiping left reveals ``HistoryView`` (page 1), and swiping right returns to
+/// Home. Implemented with a page-style `TabView` so the gesture and bounds are
+/// the standard system behavior.
+struct ContentView: View {
+    /// 0 = Home, 1 = History.
+    @State private var page = 0
+
+    var body: some View {
+        TabView(selection: $page) {
+            HomeView().tag(0)
+            HistoryView().tag(1)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+    }
+}
+
+/// The home screen (page 0).
 ///
 /// Layout, top to bottom:
 /// 1. ``ActiveTimerHeader`` — the running timer's name and live elapsed time.
@@ -10,7 +27,7 @@ import UniformTypeIdentifiers
 /// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
 ///
 /// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
-struct ContentView: View {
+struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
     /// Foreground/background transitions, used to reset browsing to the root.
     @Environment(\.scenePhase) private var scenePhase
@@ -426,7 +443,12 @@ private struct ExportDocument: Identifiable {
     let url: URL
 }
 
-#Preview {
+#Preview("Home") {
+    HomeView()
+        .environmentObject(TimecardStore.previewStore())
+}
+
+#Preview("Root (paged)") {
     ContentView()
         .environmentObject(TimecardStore.previewStore())
 }

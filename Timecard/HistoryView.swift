@@ -1,0 +1,330 @@
+import SwiftUI
+import TimecardKit
+
+/// The history screen (page 2, to the right of Home).
+///
+/// A vertical, Calendar-style single-day timeline: each day is a 24-hour grid
+/// (today is clipped at "now") with timer runs drawn as colored blocks in a
+/// single column — they never overlap because only one timer runs at a time.
+/// Day headers are pinned, so the day you're looking at stays labeled at the top
+/// and also marks the boundary between days. Scrolling up loads older days
+/// indefinitely; `defaultScrollAnchor(.bottom)` keeps your position from jumping
+/// when older days are prepended.
+struct HistoryView: View {
+    @EnvironmentObject private var store: TimecardStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Points per hour on the time axis (Calendar uses a similar density).
+    private let hourHeight: CGFloat = 56
+    /// Width of the leading hour-label gutter.
+    private let gutterWidth: CGFloat = 58
+
+    private let calendar = Calendar.current
+    private let bottomAnchorID = "history-bottom"
+
+    /// Current time, used to clip "today" and size the in-progress block.
+    /// Refreshed when the view appears / returns to the foreground.
+    @State private var now = Date()
+    /// Oldest day currently loaded (local midnight). Extended as the user scrolls
+    /// up. Starts two weeks back.
+    @State private var earliestDay = Calendar.current.date(
+        byAdding: .day, value: -13, to: Calendar.current.startOfDay(for: Date())
+    )!
+    /// Guards against repeated prepends from the loader appearing multiple times.
+    @State private var loadingMore = false
+
+    /// Midnight of the current day.
+    private var today: Date { calendar.startOfDay(for: now) }
+
+    /// Loaded days, oldest first (top) through today (bottom).
+    private var days: [Date] {
+        var result: [Date] = []
+        var day = earliestDay
+        while day <= today {
+            result.append(day)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = next
+        }
+        return result
+    }
+
+    private var isEmptyHistory: Bool {
+        store.entries.isEmpty && store.activeRun == nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        // Reaching the top loads more (older) days. Lazily created,
+                        // so it doesn't fire until you actually scroll up here.
+                        loaderRow
+
+                        ForEach(days, id: \.self) { day in
+                            Section {
+                                dayColumn(for: day)
+                            } header: {
+                                DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
+                            }
+                        }
+
+                        Color.clear.frame(height: 1).id(bottomAnchorID)
+                    }
+                }
+                .defaultScrollAnchor(.bottom)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Now") {
+                            now = Date()
+                            withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
+            .overlay {
+                if isEmptyHistory {
+                    ContentUnavailableView(
+                        "No history yet",
+                        systemImage: "clock.arrow.circlepath",
+                        description: Text("Start a timer and your runs will appear here.")
+                    )
+                }
+            }
+        }
+        .onAppear { now = Date() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { now = Date() }
+        }
+    }
+
+    // MARK: Loader
+
+    private var loaderRow: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .onAppear(perform: loadMorePast)
+    }
+
+    private func loadMorePast() {
+        guard !loadingMore else { return }
+        loadingMore = true
+        if let older = calendar.date(byAdding: .day, value: -30, to: earliestDay) {
+            earliestDay = older
+        }
+        // Let layout settle before allowing another prepend.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { loadingMore = false }
+    }
+
+    // MARK: One day's timeline
+
+    private func dayColumn(for day: Date) -> some View {
+        let isToday = calendar.isDate(day, inSameDayAs: today)
+        let dayEnd = isToday ? now : (calendar.date(byAdding: .day, value: 1, to: day) ?? day)
+        let totalSeconds = max(0, dayEnd.timeIntervalSince(day))
+        let totalHeight = max(hourHeight, CGFloat(totalSeconds / 3600) * hourHeight)
+        let events = HistoryLayout.events(
+            from: store.entries, activeRun: store.activeRun, now: now,
+            onDayStarting: day, calendar: calendar
+        )
+
+        return GeometryReader { geo in
+            let blockWidth = max(0, geo.size.width - gutterWidth - 8)
+            ZStack(alignment: .topLeading) {
+                hourGrid(until: totalSeconds, width: geo.size.width)
+
+                ForEach(events) { event in
+                    EventBlock(event: event, color: color(for: event))
+                        .frame(width: blockWidth,
+                               height: blockHeight(for: event),
+                               alignment: .topLeading)
+                        .offset(x: gutterWidth, y: yOffset(of: event.start, in: day))
+                }
+
+                if isToday {
+                    nowIndicator(width: geo.size.width, y: totalHeight)
+                }
+            }
+        }
+        .frame(height: totalHeight)
+    }
+
+    /// Hour gridlines + labels from midnight up to the day's end.
+    private func hourGrid(until totalSeconds: TimeInterval, width: CGFloat) -> some View {
+        let lastHour = Int(ceil(totalSeconds / 3600))
+        return ForEach(0...max(0, lastHour), id: \.self) { hour in
+            let y = CGFloat(hour) * hourHeight
+            ZStack(alignment: .topLeading) {
+                Rectangle()
+                    .fill(Color(.separator).opacity(0.5))
+                    .frame(height: 1)
+                    .offset(x: gutterWidth, y: y)
+                Text(Self.hourFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(hour) * 3600), in: .gmt))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: gutterWidth - 8, alignment: .trailing)
+                    .offset(x: 0, y: y - 6)
+            }
+        }
+    }
+
+    /// Calendar-style red "now" line at the bottom edge of today.
+    private func nowIndicator(width: CGFloat, y: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Circle().fill(.red).frame(width: 8, height: 8)
+                .offset(x: gutterWidth - 4, y: y - 4)
+            Rectangle().fill(.red).frame(height: 2)
+                .offset(x: gutterWidth, y: y - 1)
+        }
+    }
+
+    // MARK: Geometry helpers
+
+    private func yOffset(of date: Date, in day: Date) -> CGFloat {
+        CGFloat(date.timeIntervalSince(day) / 3600) * hourHeight
+    }
+
+    private func blockHeight(for event: DayEvent) -> CGFloat {
+        max(18, CGFloat(event.duration / 3600) * hourHeight)
+    }
+
+    /// The run's color from its (possibly since-deleted) timer; gray fallback.
+    private func color(for event: DayEvent) -> Color {
+        if let timer = store.timers.first(where: { $0.id == event.timerID }) {
+            return Color(timer.color)
+        }
+        return Color(.systemGray)
+    }
+
+    // MARK: Formatters
+
+    static let hourFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("j") // locale-aware hour (e.g. "9 AM" / "21")
+        return f
+    }()
+}
+
+private extension DateFormatter {
+    /// Formats a "seconds since midnight" instant for the gutter, fixed to GMT so
+    /// `hour * 3600` maps cleanly to the labeled hour regardless of the device
+    /// time zone.
+    func string(from date: Date, in timeZone: TimeZone) -> String {
+        let copy = self.copy() as! DateFormatter
+        copy.timeZone = timeZone
+        return copy.string(from: date)
+    }
+}
+
+private extension TimeZone {
+    static let gmt = TimeZone(identifier: "GMT")!
+}
+
+// MARK: - Day header (pinned)
+
+/// The pinned section header: clearly marks the day boundary and, because it
+/// pins to the top while scrolling, shows the day currently being viewed.
+private struct DayHeader: View {
+    let day: Date
+    let isToday: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(Self.relative(day, isToday: isToday))
+                .font(.headline)
+            Text(Self.dateFormatter.string(from: day))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color(.separator)).frame(height: 0.5)
+        }
+    }
+
+    private static func relative(_ day: Date, isToday: Bool) -> String {
+        if isToday { return "Today" }
+        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        return weekdayFormatter.string(from: day)
+    }
+
+    private static let weekdayFormatter: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEE"); return f
+    }()
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("MMMMd"); return f
+    }()
+}
+
+// MARK: - Event block
+
+/// A single run drawn on the timeline. Shows the timer's leaf name and time
+/// range; squares off the edge that was clipped at a midnight boundary to hint
+/// that the run continues onto the adjacent day.
+private struct EventBlock: View {
+    let event: DayEvent
+    let color: Color
+
+    var body: some View {
+        let textColor: Color = isLight(color) ? .black : .white
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Text(TimerPath(event.timerName).displayName)
+                    .fontWeight(.semibold)
+                if event.isInProgress {
+                    Text("· running").opacity(0.9)
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
+
+            if event.duration >= 25 * 60 {   // only label time on tall-enough blocks
+                Text(timeRange)
+                    .font(.caption2)
+                    .opacity(0.85)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(event.isInProgress ? 0.55 : 0.9))
+        .foregroundStyle(textColor)
+        .clipShape(.rect(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6).strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
+        )
+    }
+
+    private var timeRange: String {
+        let f = Self.timeFormatter
+        let from = f.string(from: event.start)
+        if event.isInProgress { return "\(from) – now" }
+        return "\(from) – \(f.string(from: event.end))"
+    }
+
+    /// Rough perceptual lightness to pick a legible text color.
+    private func isLight(_ color: Color) -> Bool {
+        let ui = UIColor(color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("jmm"); return f
+    }()
+}
+
+#Preview {
+    HistoryView()
+        .environmentObject(TimecardStore.previewStore(running: true))
+}

@@ -14,6 +14,12 @@ timer to switch to it, and export your history as CSV to your laptop.
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
   run and leaves the app idle.
+- **History** — swipe left from Home for a Calendar-style single-day timeline of
+  past runs (swipe right to return). Runs are colored blocks on an hour grid in a
+  single column (they never overlap — only one timer runs at a time); the
+  in-progress run shows live at the bottom. Pinned day headers mark each day
+  boundary and keep the current day labeled at the top, and scrolling up loads
+  earlier days indefinitely.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
   while the running-timer header and Stop button stay pinned. Folders are
@@ -50,7 +56,8 @@ Timecard/
 ├── Timecard.xcodeproj         # The iOS app project (open this)
 ├── Timecard/                  # App target — SwiftUI UI layer
 │   ├── TimecardApp.swift      #   App entry point; owns the store
-│   ├── ContentView.swift      #   Home screen (header + grid + stop + toolbar)
+│   ├── ContentView.swift      #   Paged root (Home ⟷ History) + HomeView
+│   ├── HistoryView.swift      #   Calendar-style day-timeline history screen
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
 │   ├── StopButton.swift       #   Fixed "Stop current timer" control
@@ -64,6 +71,7 @@ Timecard/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
     │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
+    │   ├── HistoryLayout.swift#   Clips runs onto per-day timelines (DayEvent)
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
