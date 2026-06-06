@@ -18,7 +18,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
   while the running-timer header and Stop button stay pinned. Folders are
   expressed in the name as a path (`Work/Meetings/Standup`): the timer **displays
-  as its leaf** ("Standup") but is **stored as the full path**.
+  as its leaf** ("Standup") but is **stored as the full path**. Browsing always
+  returns to the root on the next pickup after the app is backgrounded or the
+  phone is locked.
 - **Stable IDs** — every timer has a unique id that's preserved across renames
   and folder moves, and that id is included in the CSV export so runs of the same
   timer can be grouped even if its name/path changed over time.

@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 /// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
 struct ContentView: View {
     @EnvironmentObject private var store: TimecardStore
+    /// Foreground/background transitions, used to reset browsing to the root.
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Presents the timer-management sheet.
     @State private var isEditing = false
@@ -161,6 +163,16 @@ struct ContentView: View {
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
+            }
+            // Always return to the home screen (root folder) on the next pickup.
+            // Resetting when the app enters the background covers being
+            // unfocused/app-switched away and the phone being locked, while
+            // leaving transient interruptions (Control Center, an incoming call —
+            // which only make the scene `.inactive`) untouched.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    browsePath = []
+                }
             }
         }
     }
