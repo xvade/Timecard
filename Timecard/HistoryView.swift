@@ -76,6 +76,11 @@ struct HistoryView: View {
     /// The day to re-pin to the top after a prepend, so loading older days
     /// doesn't visually jump the content.
     @State private var anchorAfterLoad: Date?
+    /// Live visual zoom factor applied during a pinch (1 = none). The real
+    /// `hourHeight` change is committed only when the gesture ends, so the scroll
+    /// view isn't re-laid out / re-scrolled every frame (which jittered near the
+    /// scroll bounds).
+    @State private var liveScale: CGFloat = 1
 
     /// Midnight of the current day.
     private var today: Date { calendar.startOfDay(for: now) }
@@ -123,7 +128,9 @@ struct HistoryView: View {
                     }
                 }
                 .coordinateSpace(.named(histViewportSpace))
-                .onPreferenceChange(DayTopKey.self) { dayTops = $0 }
+                // Freeze the measured day positions during a pinch (we only need
+                // them at gesture start), so the live zoom can't feed back into them.
+                .onPreferenceChange(DayTopKey.self) { if focalDay == nil { dayTops = $0 } }
                 // Position is managed manually (see below) rather than with
                 // defaultScrollAnchor, which proved unreliable with tall lazy content.
                 .onAppear { performInitialScrollIfNeeded(proxy) }
@@ -138,6 +145,11 @@ struct HistoryView: View {
                 // point under the fingers. Simultaneous so one-finger scrolling
                 // still works.
                 .simultaneousGesture(zoomGesture(proxy, viewportHeight: outer.size.height))
+                // Live, GPU-only zoom preview around the pinch point during the
+                // gesture; the real density change is committed on release. This
+                // applies to the scroll content only — the "Now" overlay below is
+                // added afterward and stays put.
+                .scaleEffect(liveScale, anchor: UnitPoint(x: 0.5, y: focalFraction))
                 // A single "Now" control, floating over the pinned day header
                 // (always at the top), so it appears exactly once no matter how
                 // many day headers are on screen.
@@ -168,15 +180,16 @@ struct HistoryView: View {
 
     // MARK: Zoom
 
-    /// Pinch-to-zoom that scales `hourHeight` between its bounds while keeping the
-    /// point under the fingers fixed on screen.
+    /// Pinch-to-zoom that changes the hour density, centered on the point under
+    /// the fingers.
     ///
-    /// On the first change we capture the focal point: the day and time-of-day
-    /// under the fingers (from the measured day positions) and where that sits in
-    /// the viewport. A zero-height anchor is rendered at that exact time in that
-    /// day (see ``dayColumn(for:)``); each subsequent change rescales and scrolls
-    /// that anchor back to the same viewport fraction, so the content appears to
-    /// zoom around the fingers.
+    /// During the gesture we only apply a visual ``liveScale`` (a `scaleEffect`
+    /// anchored on the pinch point) — no relayout, no scrolling — which avoids
+    /// the jitter that per-frame `scrollTo` caused near the scroll bounds. On the
+    /// first change we capture the focal point (which day + time-of-day is under
+    /// the fingers, from the measured day positions). When the gesture ends we
+    /// commit the real `hourHeight` and scroll the focal anchor back under the
+    /// fingers exactly once.
     private func zoomGesture(_ proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -196,16 +209,30 @@ struct HistoryView: View {
                         focalHourInDay = 0
                     }
                 }
-                let base = pinchBaseHeight ?? hourHeight
-                hourHeight = min(maxHourHeight, max(minHourHeight, base * value.magnification))
-                if focalDay != nil {
-                    proxy.scrollTo(focalAnchorID, anchor: UnitPoint(x: 0.5, y: focalFraction))
-                }
+                liveScale = clampedScale(value.magnification, base: pinchBaseHeight)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                guard let base = pinchBaseHeight else { return }
+                let scale = clampedScale(value.magnification, base: base)
+                // Commit the new density and re-pin the focal point in the SAME
+                // update: keeping `focalDay` set means the focal anchor is still
+                // rendered, and calling scrollTo here makes it part of this
+                // layout pass (so the focal day can't derender before we scroll
+                // to it — which previously stranded us on the wrong day).
+                hourHeight = base * scale
+                liveScale = 1
                 pinchBaseHeight = nil
-                focalDay = nil
+                proxy.scrollTo(focalAnchorID, anchor: UnitPoint(x: 0.5, y: focalFraction))
+                // Drop the anchor once the scroll has been applied.
+                DispatchQueue.main.async { focalDay = nil }
             }
+    }
+
+    /// Clamps a pinch magnification so the committed `hourHeight` (base × scale)
+    /// stays within `[minHourHeight, maxHourHeight]`.
+    private func clampedScale(_ magnification: CGFloat, base: CGFloat?) -> CGFloat {
+        guard let base, base > 0 else { return 1 }
+        return min(maxHourHeight / base, max(minHourHeight / base, magnification))
     }
 
     // MARK: Loader
@@ -218,7 +245,9 @@ struct HistoryView: View {
     }
 
     private func loadMorePast() {
-        guard readyToLoadMore, !loadingMore else { return }
+        // Never prepend mid-pinch — that would scroll the content and fight the
+        // zoom. (focalDay is non-nil only during a pinch.)
+        guard readyToLoadMore, !loadingMore, focalDay == nil else { return }
         loadingMore = true
         // Remember the current top day so we can re-pin it after the prepend
         // (handled in onChange(of: earliestDay)).
