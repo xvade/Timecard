@@ -8,14 +8,23 @@ import TimecardKit
 /// single column — they never overlap because only one timer runs at a time.
 /// Day headers are pinned, so the day you're looking at stays labeled at the top
 /// and also marks the boundary between days. Scrolling up loads older days
-/// indefinitely; `defaultScrollAnchor(.bottom)` keeps your position from jumping
-/// when older days are prepended.
+/// indefinitely (the prior top day is re-pinned after each prepend so the view
+/// doesn't jump). Pinch to change the hour density; as runs grow they show their
+/// name, and as they shrink the name drops off.
 struct HistoryView: View {
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Points per hour on the time axis (Calendar uses a similar density).
-    private let hourHeight: CGFloat = 56
+    /// Points per hour on the time axis; adjustable via pinch-to-zoom. As this
+    /// grows, runs render taller and their names appear once they're tall enough
+    /// (see `EventBlock`); as it shrinks, names drop off the small blocks.
+    @State private var hourHeight: CGFloat = 56
+    /// Pinch-zoom bounds for `hourHeight` (dense ↔ spacious).
+    private let minHourHeight: CGFloat = 16
+    private let maxHourHeight: CGFloat = 220
+    /// `hourHeight` captured at the start of a pinch, so scaling is relative to
+    /// where the gesture began rather than compounding each frame.
+    @State private var pinchBaseHeight: CGFloat?
     /// Width of the leading hour-label gutter.
     private let gutterWidth: CGFloat = 58
 
@@ -26,12 +35,23 @@ struct HistoryView: View {
     /// Refreshed when the view appears / returns to the foreground.
     @State private var now = Date()
     /// Oldest day currently loaded (local midnight). Extended as the user scrolls
-    /// up. Starts two weeks back.
+    /// up. Starts with just a few days so the initial content stays small enough
+    /// for `defaultScrollAnchor(.bottom)` to position reliably even when zoomed
+    /// in; more days load on demand as you scroll up.
     @State private var earliestDay = Calendar.current.date(
-        byAdding: .day, value: -13, to: Calendar.current.startOfDay(for: Date())
+        byAdding: .day, value: -3, to: Calendar.current.startOfDay(for: Date())
     )!
     /// Guards against repeated prepends from the loader appearing multiple times.
     @State private var loadingMore = false
+    /// Becomes true shortly after first appearance. Until then the top loader is
+    /// inert, so it can't prepend days while the scroll view is still settling on
+    /// its initial bottom position (which would strand us up in the past).
+    @State private var readyToLoadMore = false
+    /// Whether we've performed the initial scroll-to-now yet.
+    @State private var didInitialScroll = false
+    /// The day to re-pin to the top after a prepend, so loading older days
+    /// doesn't visually jump the content.
+    @State private var anchorAfterLoad: Date?
 
     /// Midnight of the current day.
     private var today: Date { calendar.startOfDay(for: now) }
@@ -69,12 +89,25 @@ struct HistoryView: View {
                         } header: {
                             DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
                         }
+                        .id(day)
                     }
 
                     Color.clear.frame(height: 1).id(bottomAnchorID)
                 }
             }
-            .defaultScrollAnchor(.bottom)
+            // Position is managed manually (see below) rather than with
+            // defaultScrollAnchor, which proved unreliable with tall lazy content.
+            .onAppear { performInitialScrollIfNeeded(proxy) }
+            .onChange(of: earliestDay) {
+                // After prepending older days, re-pin the day that was at the top
+                // so the viewport doesn't jump.
+                guard let anchor = anchorAfterLoad else { return }
+                anchorAfterLoad = nil
+                DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+            }
+            // Pinch anywhere on the timeline to change the hour density. Runs as
+            // a simultaneous gesture so one-finger scrolling still works.
+            .simultaneousGesture(zoomGesture)
             // A single "Now" control, floating over the pinned day header (which
             // is always at the top), so it appears exactly once no matter how
             // many day headers are on screen.
@@ -97,10 +130,23 @@ struct HistoryView: View {
                 )
             }
         }
-        .onAppear { now = Date() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
         }
+    }
+
+    // MARK: Zoom
+
+    /// Pinch-to-zoom that scales `hourHeight` between its bounds. The starting
+    /// height is captured once per gesture so the scale tracks the pinch.
+    private var zoomGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let base = pinchBaseHeight ?? hourHeight
+                pinchBaseHeight = base
+                hourHeight = min(maxHourHeight, max(minHourHeight, base * value.magnification))
+            }
+            .onEnded { _ in pinchBaseHeight = nil }
     }
 
     // MARK: Loader
@@ -113,13 +159,31 @@ struct HistoryView: View {
     }
 
     private func loadMorePast() {
-        guard !loadingMore else { return }
+        guard readyToLoadMore, !loadingMore else { return }
         loadingMore = true
+        // Remember the current top day so we can re-pin it after the prepend
+        // (handled in onChange(of: earliestDay)).
+        anchorAfterLoad = earliestDay
         if let older = calendar.date(byAdding: .day, value: -30, to: earliestDay) {
             earliestDay = older
         }
         // Let layout settle before allowing another prepend.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { loadingMore = false }
+    }
+
+    /// Scrolls to "now" (the bottom) on first appearance, then enables the top
+    /// loader. Done explicitly because the content can be very tall when zoomed
+    /// in. Two attempts cover the case where the first runs before layout.
+    private func performInitialScrollIfNeeded(_ proxy: ScrollViewProxy) {
+        now = Date()
+        guard !didInitialScroll else { return }
+        didInitialScroll = true
+        let scrollToNow = { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+        DispatchQueue.main.async(execute: scrollToNow)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            scrollToNow()
+            readyToLoadMore = true
+        }
     }
 
     // MARK: One day's timeline
