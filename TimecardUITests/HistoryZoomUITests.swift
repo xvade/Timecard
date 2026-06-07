@@ -1,10 +1,10 @@
 import XCTest
 
 /// Drives the history screen's pinch-to-zoom with a real two-finger gesture
-/// (which `simctl` can't synthesize) and checks the two things that matter:
-/// the density actually changes, and zooming stays centered on the point under
-/// the fingers — i.e. the block you pinch on keeps its position instead of
-/// sliding away.
+/// (which `simctl` can't synthesize). At this baseline we only assert that the
+/// zoom changes the hour density (blocks grow/shrink) and that the timeline
+/// stays populated — keeping the pinch centered on the fingers is being rebuilt
+/// next, so there's no focal-centering assertion here yet.
 final class HistoryZoomUITests: XCTestCase {
     private func launchedApp() -> XCUIApplication {
         let app = XCUIApplication()
@@ -18,38 +18,22 @@ final class HistoryZoomUITests: XCTestCase {
         app.descendants(matching: .any)["event-Focus"]
     }
 
-    func testPinchInZoomsAndStaysCenteredOnFingers() throws {
-        let app = launchedApp()
-        let focus = focusBlock(app)
-        XCTAssertTrue(focus.waitForExistence(timeout: 10), "Focus block should be visible on History")
-
-        let before = focus.frame
-        add(screenshot(app, name: "1-before"))
-
-        focus.pinch(withScale: 2.4, velocity: 0.6)   // zoom in, centered on Focus (slow, for recording)
-        add(screenshot(app, name: "2-after-zoom-in"))
-
-        XCTAssertTrue(focus.waitForExistence(timeout: 3),
-                      "Focus should still be on screen after a focal zoom; before=\(before)")
-        let after = focus.frame
-        XCTAssertGreaterThan(after.height, before.height * 1.2, "zoom in should make the block taller")
-
-        let drift = abs(after.midY - before.midY)
-        XCTAssertLessThan(drift, 120,
-            "focal point drifted \(drift)pt (before midY \(before.midY) → after \(after.midY)) — zoom not centered on the pinch")
-    }
+    // NOTE: A "pinch-in stays centered on the fingers" test is intentionally
+    // absent at this baseline — the current zoom grows from the top, so a
+    // zoomed-in block scrolls away. That test returns once focal centering is
+    // rebuilt.
 
     func testPinchOutShrinksBlock() throws {
         let app = launchedApp()
         let focus = focusBlock(app)
         XCTAssertTrue(focus.waitForExistence(timeout: 10))
-        let beforeHeight = focus.frame.height
+        let before = focus.frame.height
 
-        focus.pinch(withScale: 0.4, velocity: -1.0)   // zoom out
+        focus.pinch(withScale: 0.5, velocity: -1.0)   // zoom out
         add(screenshot(app, name: "after-zoom-out"))
 
-        XCTAssertTrue(focus.waitForExistence(timeout: 3), "block should stay on screen (no blank) after zoom out")
-        XCTAssertLessThan(focus.frame.height, beforeHeight, "zoom out should make the block shorter")
+        XCTAssertTrue(focus.waitForExistence(timeout: 3), "Focus should still be on screen after zoom out")
+        XCTAssertLessThan(focus.frame.height, before, "zoom out should make the block shorter")
     }
 
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {

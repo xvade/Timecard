@@ -1,27 +1,11 @@
 import SwiftUI
 import TimecardKit
 
-/// Coordinate space and anchor id used to keep pinch-to-zoom centered on the
-/// point under the fingers (rather than the top of the scroll view).
-private let histViewportSpace = "histViewport"
-private let focalAnchorID = "histFocalAnchor"
-private let nowAnchorID = "histNow"
-
-/// Reports each visible day's body top in viewport coordinates, so a pinch can
-/// work out which day + time-of-day is under the fingers.
-private struct DayTopKey: PreferenceKey {
-    static let defaultValue: [Date: CGFloat] = [:]
-    static func reduce(value: inout [Date: CGFloat], nextValue: () -> [Date: CGFloat]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
 /// The history screen (page 2, to the right of Home).
 ///
-/// A vertical, Calendar-style single-day timeline: each day is a full 24-hour
-/// grid (today's hours after "now" are just empty grid) with timer runs drawn as
-/// colored blocks in a single column — they never overlap because only one timer
-/// runs at a time. The view opens scrolled to "now."
+/// A vertical, Calendar-style single-day timeline: each day is a 24-hour grid
+/// (today is clipped at "now") with timer runs drawn as colored blocks in a
+/// single column — they never overlap because only one timer runs at a time.
 /// Day headers are pinned, so the day you're looking at stays labeled at the top
 /// and also marks the boundary between days. Scrolling up loads older days
 /// indefinitely (the prior top day is re-pinned after each prepend so the view
@@ -41,16 +25,6 @@ struct HistoryView: View {
     /// `hourHeight` captured at the start of a pinch, so scaling is relative to
     /// where the gesture began rather than compounding each frame.
     @State private var pinchBaseHeight: CGFloat?
-    /// Each visible day's body top in viewport points (kept current via a
-    /// preference); read at the start of a pinch to locate the focal point.
-    @State private var dayTops: [Date: CGFloat] = [:]
-    /// The pinch focal point, captured at gesture start: which day and how many
-    /// hours into it sit under the fingers, plus where that is in the viewport
-    /// (0 = top … 1 = bottom). A zero-height anchor is placed here and kept put
-    /// while zooming.
-    @State private var focalDay: Date?
-    @State private var focalHourInDay: CGFloat = 0
-    @State private var focalFraction: CGFloat = 0.5
     /// Width of the leading hour-label gutter.
     private let gutterWidth: CGFloat = 58
 
@@ -99,69 +73,61 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        // The outer GeometryReader supplies the viewport height, used to turn the
-        // pinch location into a fraction of the screen for re-anchoring.
-        GeometryReader { outer in
-            // No navigation bar/title: the pinned day header rises to the top of
-            // the screen (just below the status bar), which is roomier and shows
-            // the day being viewed. The "Now" action lives in that header.
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        // Reaching the top loads more (older) days. Lazily created,
-                        // so it doesn't fire until you actually scroll up here.
-                        loaderRow
+        // No navigation bar/title: the pinned day header rises to the top of the
+        // screen (just below the status bar), which is roomier and shows the day
+        // being viewed. The "Now" action lives in that header instead.
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    // Reaching the top loads more (older) days. Lazily created,
+                    // so it doesn't fire until you actually scroll up here.
+                    loaderRow
 
-                        ForEach(days, id: \.self) { day in
-                            Section {
-                                dayColumn(for: day)
-                            } header: {
-                                DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
-                            }
-                            .id(day)
+                    ForEach(days, id: \.self) { day in
+                        Section {
+                            dayColumn(for: day)
+                        } header: {
+                            DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
                         }
+                        .id(day)
+                    }
 
-                        Color.clear.frame(height: 1).id(bottomAnchorID)
-                    }
-                }
-                .coordinateSpace(.named(histViewportSpace))
-                // Freeze the measured day positions during a pinch (we only need
-                // them at gesture start), so the live zoom can't feed back into them.
-                .onPreferenceChange(DayTopKey.self) { if focalDay == nil { dayTops = $0 } }
-                // Position is managed manually (see below) rather than with
-                // defaultScrollAnchor, which proved unreliable with tall lazy content.
-                .onAppear { performInitialScrollIfNeeded(proxy) }
-                .onChange(of: earliestDay) {
-                    // After prepending older days, re-pin the day that was at the
-                    // top so the viewport doesn't jump.
-                    guard let anchor = anchorAfterLoad else { return }
-                    anchorAfterLoad = nil
-                    DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
-                }
-                // Pinch the timeline to change the hour density, re-laying out
-                // live and centered on the point under the fingers.
-                .simultaneousGesture(zoomGesture(proxy, viewportHeight: outer.size.height))
-                // A single "Now" control, floating over the pinned day header
-                // (always at the top), so it appears exactly once no matter how
-                // many day headers are on screen.
-                .overlay(alignment: .topTrailing) {
-                    Button("Now") {
-                        now = Date()
-                        withAnimation { scrollToNow(proxy) }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.trailing, 16)
-                    .padding(.top, 12)
+                    Color.clear.frame(height: 1).id(bottomAnchorID)
                 }
             }
-            .overlay {
-                if isEmptyHistory {
-                    ContentUnavailableView(
-                        "No history yet",
-                        systemImage: "clock.arrow.circlepath",
-                        description: Text("Start a timer and your runs will appear here.")
-                    )
+            // Position is managed manually (see below) rather than with
+            // defaultScrollAnchor, which proved unreliable with tall lazy content.
+            .onAppear { performInitialScrollIfNeeded(proxy) }
+            .onChange(of: earliestDay) {
+                // After prepending older days, re-pin the day that was at the top
+                // so the viewport doesn't jump.
+                guard let anchor = anchorAfterLoad else { return }
+                anchorAfterLoad = nil
+                DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+            }
+            // Pinch anywhere on the timeline to change the hour density. Runs as
+            // a simultaneous gesture so one-finger scrolling still works.
+            .simultaneousGesture(zoomGesture)
+            // A single "Now" control, floating over the pinned day header (which
+            // is always at the top), so it appears exactly once no matter how
+            // many day headers are on screen.
+            .overlay(alignment: .topTrailing) {
+                Button("Now") {
+                    now = Date()
+                    withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
                 }
+                .font(.subheadline.weight(.semibold))
+                .padding(.trailing, 16)
+                .padding(.top, 12)
+            }
+        }
+        .overlay {
+            if isEmptyHistory {
+                ContentUnavailableView(
+                    "No history yet",
+                    systemImage: "clock.arrow.circlepath",
+                    description: Text("Start a timer and your runs will appear here.")
+                )
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -171,58 +137,16 @@ struct HistoryView: View {
 
     // MARK: Zoom
 
-    /// Pinch-to-zoom that re-lays out the timeline at a new hour density live,
-    /// keeping the point under the fingers fixed on screen.
-    ///
-    /// On the first change we capture the focal point (which day + time-of-day is
-    /// under the fingers, from the measured day positions) and where it sits in
-    /// the viewport. A zero-height anchor is rendered at that exact time (see
-    /// ``dayColumn(for:)``); each change sets the new `hourHeight` and scrolls
-    /// that anchor back to the same viewport fraction in the same update, so the
-    /// content appears to zoom around the fingers. The scroll view's own panning
-    /// is disabled meanwhile (see `.scrollDisabled`) so it can't fight us.
-    private func zoomGesture(_ proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some Gesture {
+    /// Pinch-to-zoom that scales `hourHeight` between its bounds. The starting
+    /// height is captured once per gesture so the scale tracks the pinch.
+    private var zoomGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                if pinchBaseHeight == nil {
-                    let base = hourHeight
-                    pinchBaseHeight = base
-                    let focalY = value.startLocation.y
-                    focalFraction = viewportHeight > 0 ? min(1, max(0, focalY / viewportHeight)) : 0.5
-                    // The focal day is the lowest one whose body starts at or
-                    // above the touch; the offset into it gives the time.
-                    if let (day, top) = dayTops.filter({ $0.value <= focalY })
-                        .max(by: { $0.value < $1.value }) {
-                        focalDay = day
-                        focalHourInDay = max(0, (focalY - top) / base)
-                    } else {
-                        focalDay = days.first
-                        focalHourInDay = 0
-                    }
-                }
-                recenterFocal(proxy, magnification: value.magnification)
+                let base = pinchBaseHeight ?? hourHeight
+                pinchBaseHeight = base
+                hourHeight = min(maxHourHeight, max(minHourHeight, base * value.magnification))
             }
-            .onEnded { value in
-                recenterFocal(proxy, magnification: value.magnification)
-                pinchBaseHeight = nil
-                // Drop the focal anchor once the final scroll has been applied.
-                DispatchQueue.main.async { focalDay = nil }
-            }
-    }
-
-    /// Applies the new density and re-pins the focal anchor under the fingers, in
-    /// one update so the focal day can't derender before we scroll to it.
-    private func recenterFocal(_ proxy: ScrollViewProxy, magnification: CGFloat) {
-        guard let base = pinchBaseHeight else { return }
-        hourHeight = base * clampedScale(magnification, base: base)
-        proxy.scrollTo(focalAnchorID, anchor: UnitPoint(x: 0.5, y: focalFraction))
-    }
-
-    /// Clamps a pinch magnification so the committed `hourHeight` (base × scale)
-    /// stays within `[minHourHeight, maxHourHeight]`.
-    private func clampedScale(_ magnification: CGFloat, base: CGFloat?) -> CGFloat {
-        guard let base, base > 0 else { return 1 }
-        return min(maxHourHeight / base, max(minHourHeight / base, magnification))
+            .onEnded { _ in pinchBaseHeight = nil }
     }
 
     // MARK: Loader
@@ -235,9 +159,7 @@ struct HistoryView: View {
     }
 
     private func loadMorePast() {
-        // Never prepend mid-pinch — that would scroll the content and fight the
-        // zoom. (focalDay is non-nil only during a pinch.)
-        guard readyToLoadMore, !loadingMore, focalDay == nil else { return }
+        guard readyToLoadMore, !loadingMore else { return }
         loadingMore = true
         // Remember the current top day so we can re-pin it after the prepend
         // (handled in onChange(of: earliestDay)).
@@ -256,21 +178,11 @@ struct HistoryView: View {
         now = Date()
         guard !didInitialScroll else { return }
         didInitialScroll = true
-        DispatchQueue.main.async { self.scrollToNow(proxy) }
+        let scrollToNow = { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+        DispatchQueue.main.async(execute: scrollToNow)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            self.scrollToNow(proxy)
-            self.readyToLoadMore = true
-        }
-    }
-
-    /// Scrolls so "now" sits near the bottom of the viewport (recent past above,
-    /// a little of today's remaining grid below). First jumps to the end marker
-    /// so today's (lazy) section is materialized, then targets the now anchor
-    /// inside it.
-    private func scrollToNow(_ proxy: ScrollViewProxy) {
-        proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-        DispatchQueue.main.async {
-            proxy.scrollTo(nowAnchorID, anchor: UnitPoint(x: 0.5, y: 0.85))
+            scrollToNow()
+            readyToLoadMore = true
         }
     }
 
@@ -278,14 +190,9 @@ struct HistoryView: View {
 
     private func dayColumn(for day: Date) -> some View {
         let isToday = calendar.isDate(day, inSameDayAs: today)
-        // Every day renders its full 24 hours (Calendar-style). Today is not
-        // clipped at "now" — the hours after now are just empty grid, not blank
-        // space — which also gives the pinch re-center room below "now" so it
-        // doesn't hit the content's bottom bound and jitter.
-        let dayEnd = calendar.date(byAdding: .day, value: 1, to: day) ?? day
-        let totalSeconds = max(3600, dayEnd.timeIntervalSince(day))
-        let totalHeight = CGFloat(totalSeconds / 3600) * hourHeight
-        let nowY = CGFloat(now.timeIntervalSince(day) / 3600) * hourHeight
+        let dayEnd = isToday ? now : (calendar.date(byAdding: .day, value: 1, to: day) ?? day)
+        let totalSeconds = max(0, dayEnd.timeIntervalSince(day))
+        let totalHeight = max(hourHeight, CGFloat(totalSeconds / 3600) * hourHeight)
         let events = HistoryLayout.events(
             from: store.entries, activeRun: store.activeRun, now: now,
             onDayStarting: day, calendar: calendar
@@ -303,42 +210,11 @@ struct HistoryView: View {
                 }
 
                 if isToday {
-                    nowIndicator(width: geo.size.width, y: nowY)
-                    // Layout anchor at "now", used by the initial scroll and the
-                    // "Now" button to land at the present.
-                    layoutAnchor(nowAnchorID, atHeight: nowY)
-                }
-
-                // Layout anchor at the pinch focal time; the zoom scrolls this
-                // back under the fingers. It must be placed by *layout* (a spacer
-                // of the right height) — not `.offset` — because scrollTo uses
-                // layout frames, and an offset-positioned view reports the day top.
-                if focalDay == day {
-                    layoutAnchor(focalAnchorID, atHeight: focalHourInDay * hourHeight)
+                    nowIndicator(width: geo.size.width, y: totalHeight)
                 }
             }
         }
         .frame(height: totalHeight)
-        // Report this day's body top in viewport coordinates for focal detection.
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(
-                    key: DayTopKey.self,
-                    value: [day: geo.frame(in: .named(histViewportSpace)).minY]
-                )
-            }
-        )
-    }
-
-    /// A zero-height view pinned by layout at `atHeight` points from the day's
-    /// top, tagged with `id` so ScrollViewReader can scroll to that exact time.
-    private func layoutAnchor(_ id: String, atHeight height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(width: 1, height: max(0, height))
-            Color.clear.frame(width: 1, height: 1).id(id)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Hour gridlines + labels from midnight up to the day's end.
@@ -360,7 +236,7 @@ struct HistoryView: View {
         }
     }
 
-    /// Calendar-style red "now" line at the current time within today.
+    /// Calendar-style red "now" line at the bottom edge of today.
     private func nowIndicator(width: CGFloat, y: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Circle().fill(.red).frame(width: 8, height: 8)
