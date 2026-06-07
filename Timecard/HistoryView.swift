@@ -67,14 +67,7 @@ struct HistoryView: View {
                         Section {
                             dayColumn(for: day)
                         } header: {
-                            DayHeader(
-                                day: day,
-                                isToday: calendar.isDate(day, inSameDayAs: today),
-                                onNow: {
-                                    now = Date()
-                                    withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
-                                }
-                            )
+                            DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
                         }
                     }
 
@@ -82,6 +75,18 @@ struct HistoryView: View {
                 }
             }
             .defaultScrollAnchor(.bottom)
+            // A single "Now" control, floating over the pinned day header (which
+            // is always at the top), so it appears exactly once no matter how
+            // many day headers are on screen.
+            .overlay(alignment: .topTrailing) {
+                Button("Now") {
+                    now = Date()
+                    withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .padding(.trailing, 16)
+                .padding(.top, 12)
+            }
         }
         .overlay {
             if isEmptyHistory {
@@ -228,8 +233,6 @@ private extension TimeZone {
 private struct DayHeader: View {
     let day: Date
     let isToday: Bool
-    /// Jumps the timeline back to the present.
-    let onNow: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -239,8 +242,6 @@ private struct DayHeader: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("Now", action: onNow)
-                .font(.subheadline)
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
