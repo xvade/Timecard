@@ -45,10 +45,10 @@ final class HistoryZoomUITests: XCTestCase {
         XCTAssertTrue(focus.waitForExistence(timeout: 10))
         let beforeHeight = focus.frame.height
 
-        focus.pinch(withScale: 0.5, velocity: -1.0)   // zoom out
+        focus.pinch(withScale: 0.4, velocity: -1.0)   // zoom out
         add(screenshot(app, name: "after-zoom-out"))
 
-        XCTAssertTrue(focus.waitForExistence(timeout: 3))
+        XCTAssertTrue(focus.waitForExistence(timeout: 3), "block should stay on screen (no blank) after zoom out")
         XCTAssertLessThan(focus.frame.height, beforeHeight, "zoom out should make the block shorter")
     }
 

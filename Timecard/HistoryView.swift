@@ -5,6 +5,7 @@ import TimecardKit
 /// point under the fingers (rather than the top of the scroll view).
 private let histViewportSpace = "histViewport"
 private let focalAnchorID = "histFocalAnchor"
+private let nowAnchorID = "histNow"
 
 /// Reports each visible day's body top in viewport coordinates, so a pinch can
 /// work out which day + time-of-day is under the fingers.
@@ -17,9 +18,10 @@ private struct DayTopKey: PreferenceKey {
 
 /// The history screen (page 2, to the right of Home).
 ///
-/// A vertical, Calendar-style single-day timeline: each day is a 24-hour grid
-/// (today is clipped at "now") with timer runs drawn as colored blocks in a
-/// single column — they never overlap because only one timer runs at a time.
+/// A vertical, Calendar-style single-day timeline: each day is a full 24-hour
+/// grid (today's hours after "now" are just empty grid) with timer runs drawn as
+/// colored blocks in a single column — they never overlap because only one timer
+/// runs at a time. The view opens scrolled to "now."
 /// Day headers are pinned, so the day you're looking at stays labeled at the top
 /// and also marks the boundary between days. Scrolling up loads older days
 /// indefinitely (the prior top day is re-pinned after each prepend so the view
@@ -120,13 +122,6 @@ struct HistoryView: View {
                         }
 
                         Color.clear.frame(height: 1).id(bottomAnchorID)
-
-                        // While pinching, pad *below* "now" so the focal point can
-                        // be re-centered near the bottom without scrollTo hitting
-                        // the content's bottom bound (that caused the zoom to
-                        // jitter near now). Appending below shifts nothing above,
-                        // so removing it on release doesn't jump.
-                        if focalDay != nil { Color.clear.frame(height: outer.size.height) }
                     }
                 }
                 .coordinateSpace(.named(histViewportSpace))
@@ -152,7 +147,7 @@ struct HistoryView: View {
                 .overlay(alignment: .topTrailing) {
                     Button("Now") {
                         now = Date()
-                        withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+                        withAnimation { scrollToNow(proxy) }
                     }
                     .font(.subheadline.weight(.semibold))
                     .padding(.trailing, 16)
@@ -261,11 +256,21 @@ struct HistoryView: View {
         now = Date()
         guard !didInitialScroll else { return }
         didInitialScroll = true
-        let scrollToNow = { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
-        DispatchQueue.main.async(execute: scrollToNow)
+        DispatchQueue.main.async { self.scrollToNow(proxy) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            scrollToNow()
-            readyToLoadMore = true
+            self.scrollToNow(proxy)
+            self.readyToLoadMore = true
+        }
+    }
+
+    /// Scrolls so "now" sits near the bottom of the viewport (recent past above,
+    /// a little of today's remaining grid below). First jumps to the end marker
+    /// so today's (lazy) section is materialized, then targets the now anchor
+    /// inside it.
+    private func scrollToNow(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+        DispatchQueue.main.async {
+            proxy.scrollTo(nowAnchorID, anchor: UnitPoint(x: 0.5, y: 0.85))
         }
     }
 
@@ -273,9 +278,14 @@ struct HistoryView: View {
 
     private func dayColumn(for day: Date) -> some View {
         let isToday = calendar.isDate(day, inSameDayAs: today)
-        let dayEnd = isToday ? now : (calendar.date(byAdding: .day, value: 1, to: day) ?? day)
-        let totalSeconds = max(0, dayEnd.timeIntervalSince(day))
-        let totalHeight = max(hourHeight, CGFloat(totalSeconds / 3600) * hourHeight)
+        // Every day renders its full 24 hours (Calendar-style). Today is not
+        // clipped at "now" — the hours after now are just empty grid, not blank
+        // space — which also gives the pinch re-center room below "now" so it
+        // doesn't hit the content's bottom bound and jitter.
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+        let totalSeconds = max(3600, dayEnd.timeIntervalSince(day))
+        let totalHeight = CGFloat(totalSeconds / 3600) * hourHeight
+        let nowY = CGFloat(now.timeIntervalSince(day) / 3600) * hourHeight
         let events = HistoryLayout.events(
             from: store.entries, activeRun: store.activeRun, now: now,
             onDayStarting: day, calendar: calendar
@@ -293,21 +303,18 @@ struct HistoryView: View {
                 }
 
                 if isToday {
-                    nowIndicator(width: geo.size.width, y: totalHeight)
+                    nowIndicator(width: geo.size.width, y: nowY)
+                    // Layout anchor at "now", used by the initial scroll and the
+                    // "Now" button to land at the present.
+                    layoutAnchor(nowAnchorID, atHeight: nowY)
                 }
 
-                // Anchor at the pinch focal time; zoom scrolls this back under
-                // the fingers (only present in the focal day). It must be placed
-                // by *layout* (a spacer of the right height) — not `.offset` —
-                // because ScrollViewReader.scrollTo uses layout frames, and an
-                // offset-positioned view still reports the day's top.
+                // Layout anchor at the pinch focal time; the zoom scrolls this
+                // back under the fingers. It must be placed by *layout* (a spacer
+                // of the right height) — not `.offset` — because scrollTo uses
+                // layout frames, and an offset-positioned view reports the day top.
                 if focalDay == day {
-                    VStack(spacing: 0) {
-                        Color.clear.frame(width: 1, height: max(0, focalHourInDay * hourHeight))
-                        Color.clear.frame(width: 1, height: 1).id(focalAnchorID)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    layoutAnchor(focalAnchorID, atHeight: focalHourInDay * hourHeight)
                 }
             }
         }
@@ -321,6 +328,17 @@ struct HistoryView: View {
                 )
             }
         )
+    }
+
+    /// A zero-height view pinned by layout at `atHeight` points from the day's
+    /// top, tagged with `id` so ScrollViewReader can scroll to that exact time.
+    private func layoutAnchor(_ id: String, atHeight height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(width: 1, height: max(0, height))
+            Color.clear.frame(width: 1, height: 1).id(id)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Hour gridlines + labels from midnight up to the day's end.
@@ -342,7 +360,7 @@ struct HistoryView: View {
         }
     }
 
-    /// Calendar-style red "now" line at the bottom edge of today.
+    /// Calendar-style red "now" line at the current time within today.
     private func nowIndicator(width: CGFloat, y: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Circle().fill(.red).frame(width: 8, height: 8)
