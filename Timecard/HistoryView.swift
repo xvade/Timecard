@@ -53,45 +53,43 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        // Reaching the top loads more (older) days. Lazily created,
-                        // so it doesn't fire until you actually scroll up here.
-                        loaderRow
+        // No navigation bar/title: the pinned day header rises to the top of the
+        // screen (just below the status bar), which is roomier and shows the day
+        // being viewed. The "Now" action lives in that header instead.
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    // Reaching the top loads more (older) days. Lazily created,
+                    // so it doesn't fire until you actually scroll up here.
+                    loaderRow
 
-                        ForEach(days, id: \.self) { day in
-                            Section {
-                                dayColumn(for: day)
-                            } header: {
-                                DayHeader(day: day, isToday: calendar.isDate(day, inSameDayAs: today))
-                            }
-                        }
-
-                        Color.clear.frame(height: 1).id(bottomAnchorID)
-                    }
-                }
-                .defaultScrollAnchor(.bottom)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Now") {
-                            now = Date()
-                            withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+                    ForEach(days, id: \.self) { day in
+                        Section {
+                            dayColumn(for: day)
+                        } header: {
+                            DayHeader(
+                                day: day,
+                                isToday: calendar.isDate(day, inSameDayAs: today),
+                                onNow: {
+                                    now = Date()
+                                    withAnimation { proxy.scrollTo(bottomAnchorID, anchor: .bottom) }
+                                }
+                            )
                         }
                     }
+
+                    Color.clear.frame(height: 1).id(bottomAnchorID)
                 }
             }
-            .navigationTitle("History")
-            .navigationBarTitleDisplayMode(.inline)
-            .overlay {
-                if isEmptyHistory {
-                    ContentUnavailableView(
-                        "No history yet",
-                        systemImage: "clock.arrow.circlepath",
-                        description: Text("Start a timer and your runs will appear here.")
-                    )
-                }
+            .defaultScrollAnchor(.bottom)
+        }
+        .overlay {
+            if isEmptyHistory {
+                ContentUnavailableView(
+                    "No history yet",
+                    systemImage: "clock.arrow.circlepath",
+                    description: Text("Start a timer and your runs will appear here.")
+                )
             }
         }
         .onAppear { now = Date() }
@@ -230,18 +228,22 @@ private extension TimeZone {
 private struct DayHeader: View {
     let day: Date
     let isToday: Bool
+    /// Jumps the timeline back to the present.
+    let onNow: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Text(Self.relative(day, isToday: isToday))
-                .font(.headline)
+                .font(.title3.weight(.semibold))
             Text(Self.dateFormatter.string(from: day))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
+            Button("Now", action: onNow)
+                .font(.subheadline)
         }
         .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
         .overlay(alignment: .bottom) {
