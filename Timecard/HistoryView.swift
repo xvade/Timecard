@@ -137,10 +137,8 @@ struct HistoryView: View {
                 hourGrid(until: totalSeconds, width: geo.size.width)
 
                 ForEach(events) { event in
-                    EventBlock(event: event, color: color(for: event))
-                        .frame(width: blockWidth,
-                               height: blockHeight(for: event),
-                               alignment: .topLeading)
+                    EventBlock(event: event, color: color(for: event),
+                               width: blockWidth, height: blockHeight(for: event))
                         .offset(x: gutterWidth, y: yOffset(of: event.start, in: day))
                 }
 
@@ -187,8 +185,10 @@ struct HistoryView: View {
         CGFloat(date.timeIntervalSince(day) / 3600) * hourHeight
     }
 
+    /// Proportional to the run's real duration so consecutive runs tile exactly
+    /// (no overlap). A tiny floor keeps a very short run as a visible hairline.
     private func blockHeight(for event: DayEvent) -> CGFloat {
-        max(18, CGFloat(event.duration / 3600) * hourHeight)
+        max(2, CGFloat(event.duration / 3600) * hourHeight)
     }
 
     /// The run's color from its (possibly since-deleted) timer; gray fallback.
@@ -265,50 +265,51 @@ private struct DayHeader: View {
 
 // MARK: - Event block
 
-/// A single run drawn on the timeline. Shows the timer's leaf name and time
-/// range; squares off the edge that was clipped at a midnight boundary to hint
-/// that the run continues onto the adjacent day.
+/// A single run drawn on the timeline, sized to its exact duration so adjacent
+/// runs tile without overlapping. The block shows only the timer's leaf name —
+/// and only when it's tall enough to fit one line — so short runs render as a
+/// clean colored sliver instead of spilling text onto their neighbors. Content
+/// is clipped to the block's rounded rectangle.
 private struct EventBlock: View {
     let event: DayEvent
     let color: Color
+    let width: CGFloat
+    let height: CGFloat
+
+    /// Minimum block height that can legibly hold one line of the name.
+    private var fitsName: Bool { height >= 16 }
+    /// Keep the corner radius from looking oversized on very short blocks.
+    private var cornerRadius: CGFloat { min(6, height / 2) }
 
     var body: some View {
         let textColor: Color = isLight(color) ? .black : .white
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                Text(TimerPath(event.timerName).displayName)
-                    .fontWeight(.semibold)
-                if event.isInProgress {
-                    Text("· running").opacity(0.9)
+        Group {
+            if fitsName {
+                HStack(spacing: 4) {
+                    Text(TimerPath(event.timerName).displayName)
+                        .fontWeight(.semibold)
+                    if event.isInProgress {
+                        Text("· running").opacity(0.9)
+                    }
+                    Spacer(minLength: 0)
                 }
+                .font(.caption)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                Color.clear
             }
-            .font(.caption)
-            .lineLimit(1)
-
-            if event.duration >= 25 * 60 {   // only label time on tall-enough blocks
-                Text(timeRange)
-                    .font(.caption2)
-                    .opacity(0.85)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: width, height: height, alignment: .topLeading)
         .background(color.opacity(event.isInProgress ? 0.55 : 0.9))
         .foregroundStyle(textColor)
-        .clipShape(.rect(cornerRadius: 6))
+        .clipShape(.rect(cornerRadius: cornerRadius))
         .overlay(
-            RoundedRectangle(cornerRadius: 6).strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
         )
-    }
-
-    private var timeRange: String {
-        let f = Self.timeFormatter
-        let from = f.string(from: event.start)
-        if event.isInProgress { return "\(from) – now" }
-        return "\(from) – \(f.string(from: event.end))"
     }
 
     /// Rough perceptual lightness to pick a legible text color.
@@ -318,10 +319,6 @@ private struct EventBlock: View {
         ui.getRed(&r, green: &g, blue: &b, alpha: &a)
         return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
     }
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("jmm"); return f
-    }()
 }
 
 #Preview {
