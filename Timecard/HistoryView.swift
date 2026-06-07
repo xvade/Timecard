@@ -76,11 +76,6 @@ struct HistoryView: View {
     /// The day to re-pin to the top after a prepend, so loading older days
     /// doesn't visually jump the content.
     @State private var anchorAfterLoad: Date?
-    /// Live visual zoom factor applied during a pinch (1 = none). The real
-    /// `hourHeight` change is committed only when the gesture ends, so the scroll
-    /// view isn't re-laid out / re-scrolled every frame (which jittered near the
-    /// scroll bounds).
-    @State private var liveScale: CGFloat = 1
 
     /// Midnight of the current day.
     private var today: Date { calendar.startOfDay(for: now) }
@@ -125,6 +120,13 @@ struct HistoryView: View {
                         }
 
                         Color.clear.frame(height: 1).id(bottomAnchorID)
+
+                        // While pinching, pad *below* "now" so the focal point can
+                        // be re-centered near the bottom without scrollTo hitting
+                        // the content's bottom bound (that caused the zoom to
+                        // jitter near now). Appending below shifts nothing above,
+                        // so removing it on release doesn't jump.
+                        if focalDay != nil { Color.clear.frame(height: outer.size.height) }
                     }
                 }
                 .coordinateSpace(.named(histViewportSpace))
@@ -141,15 +143,9 @@ struct HistoryView: View {
                     anchorAfterLoad = nil
                     DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
                 }
-                // Pinch the timeline to change the hour density, centered on the
-                // point under the fingers. Simultaneous so one-finger scrolling
-                // still works.
+                // Pinch the timeline to change the hour density, re-laying out
+                // live and centered on the point under the fingers.
                 .simultaneousGesture(zoomGesture(proxy, viewportHeight: outer.size.height))
-                // Live, GPU-only zoom preview around the pinch point during the
-                // gesture; the real density change is committed on release. This
-                // applies to the scroll content only — the "Now" overlay below is
-                // added afterward and stays put.
-                .scaleEffect(liveScale, anchor: UnitPoint(x: 0.5, y: focalFraction))
                 // A single "Now" control, floating over the pinned day header
                 // (always at the top), so it appears exactly once no matter how
                 // many day headers are on screen.
@@ -180,16 +176,16 @@ struct HistoryView: View {
 
     // MARK: Zoom
 
-    /// Pinch-to-zoom that changes the hour density, centered on the point under
-    /// the fingers.
+    /// Pinch-to-zoom that re-lays out the timeline at a new hour density live,
+    /// keeping the point under the fingers fixed on screen.
     ///
-    /// During the gesture we only apply a visual ``liveScale`` (a `scaleEffect`
-    /// anchored on the pinch point) — no relayout, no scrolling — which avoids
-    /// the jitter that per-frame `scrollTo` caused near the scroll bounds. On the
-    /// first change we capture the focal point (which day + time-of-day is under
-    /// the fingers, from the measured day positions). When the gesture ends we
-    /// commit the real `hourHeight` and scroll the focal anchor back under the
-    /// fingers exactly once.
+    /// On the first change we capture the focal point (which day + time-of-day is
+    /// under the fingers, from the measured day positions) and where it sits in
+    /// the viewport. A zero-height anchor is rendered at that exact time (see
+    /// ``dayColumn(for:)``); each change sets the new `hourHeight` and scrolls
+    /// that anchor back to the same viewport fraction in the same update, so the
+    /// content appears to zoom around the fingers. The scroll view's own panning
+    /// is disabled meanwhile (see `.scrollDisabled`) so it can't fight us.
     private func zoomGesture(_ proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -209,23 +205,22 @@ struct HistoryView: View {
                         focalHourInDay = 0
                     }
                 }
-                liveScale = clampedScale(value.magnification, base: pinchBaseHeight)
+                recenterFocal(proxy, magnification: value.magnification)
             }
             .onEnded { value in
-                guard let base = pinchBaseHeight else { return }
-                let scale = clampedScale(value.magnification, base: base)
-                // Commit the new density and re-pin the focal point in the SAME
-                // update: keeping `focalDay` set means the focal anchor is still
-                // rendered, and calling scrollTo here makes it part of this
-                // layout pass (so the focal day can't derender before we scroll
-                // to it — which previously stranded us on the wrong day).
-                hourHeight = base * scale
-                liveScale = 1
+                recenterFocal(proxy, magnification: value.magnification)
                 pinchBaseHeight = nil
-                proxy.scrollTo(focalAnchorID, anchor: UnitPoint(x: 0.5, y: focalFraction))
-                // Drop the anchor once the scroll has been applied.
+                // Drop the focal anchor once the final scroll has been applied.
                 DispatchQueue.main.async { focalDay = nil }
             }
+    }
+
+    /// Applies the new density and re-pins the focal anchor under the fingers, in
+    /// one update so the focal day can't derender before we scroll to it.
+    private func recenterFocal(_ proxy: ScrollViewProxy, magnification: CGFloat) {
+        guard let base = pinchBaseHeight else { return }
+        hourHeight = base * clampedScale(magnification, base: base)
+        proxy.scrollTo(focalAnchorID, anchor: UnitPoint(x: 0.5, y: focalFraction))
     }
 
     /// Clamps a pinch magnification so the committed `hourHeight` (base × scale)

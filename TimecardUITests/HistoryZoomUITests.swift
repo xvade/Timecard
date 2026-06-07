@@ -26,7 +26,7 @@ final class HistoryZoomUITests: XCTestCase {
         let before = focus.frame
         add(screenshot(app, name: "1-before"))
 
-        focus.pinch(withScale: 1.8, velocity: 1.0)   // zoom in, centered on Focus
+        focus.pinch(withScale: 2.4, velocity: 0.6)   // zoom in, centered on Focus (slow, for recording)
         add(screenshot(app, name: "2-after-zoom-in"))
 
         XCTAssertTrue(focus.waitForExistence(timeout: 3),
@@ -35,7 +35,7 @@ final class HistoryZoomUITests: XCTestCase {
         XCTAssertGreaterThan(after.height, before.height * 1.2, "zoom in should make the block taller")
 
         let drift = abs(after.midY - before.midY)
-        XCTAssertLessThan(drift, 140,
+        XCTAssertLessThan(drift, 120,
             "focal point drifted \(drift)pt (before midY \(before.midY) → after \(after.midY)) — zoom not centered on the pinch")
     }
 
