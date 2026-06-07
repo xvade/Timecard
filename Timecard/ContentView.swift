@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// Home. Implemented with a page-style `TabView` so the gesture and bounds are
 /// the standard system behavior.
 struct ContentView: View {
-    /// 0 = Home, 1 = History.
-    @State private var page = 0
+    /// 0 = Home, 1 = History. UI tests start on History to exercise its gestures.
+    @State private var page = UITestSupport.isRunning ? 1 : 0
 
     var body: some View {
         TabView(selection: $page) {

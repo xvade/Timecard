@@ -12,16 +12,28 @@ struct TimecardApp: App {
     /// Documents, and every change is auto-backed-up — to `Timecard-Backup.csv`
     /// (run history) and `Timecard-Backup.json` (the full, restorable setup:
     /// timers, colors, order, history) — in the same Files-app-visible directory.
-    @StateObject private var store = TimecardStore(
-        storage: FileTimecardStorage.documentsStore(),
-        backupWriter: CompositeBackupWriter([
-            CSVFileBackupWriter.documentsBackup(),
-            JSONFileBackupWriter.documentsBackup(),
-        ])
-    )
+    @StateObject private var store: TimecardStore
 
     /// Tracks foreground/background transitions so we can flush state to disk.
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // UI tests launch with deterministic, in-memory data (no disk, no
+        // backups) so gesture tests like history pinch-zoom are reproducible.
+        if UITestSupport.isRunning {
+            _store = StateObject(wrappedValue: TimecardStore(
+                storage: InMemoryTimecardStorage(initial: UITestSupport.seed())
+            ))
+        } else {
+            _store = StateObject(wrappedValue: TimecardStore(
+                storage: FileTimecardStorage.documentsStore(),
+                backupWriter: CompositeBackupWriter([
+                    CSVFileBackupWriter.documentsBackup(),
+                    JSONFileBackupWriter.documentsBackup(),
+                ])
+            ))
+        }
+    }
 
     var body: some Scene {
         WindowGroup {

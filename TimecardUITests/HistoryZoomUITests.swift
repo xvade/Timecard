@@ -1,0 +1,61 @@
+import XCTest
+
+/// Drives the history screen's pinch-to-zoom with a real two-finger gesture
+/// (which `simctl` can't synthesize) and checks the two things that matter:
+/// the density actually changes, and zooming stays centered on the point under
+/// the fingers — i.e. the block you pinch on keeps its position instead of
+/// sliding away.
+final class HistoryZoomUITests: XCTestCase {
+    private func launchedApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"   // seed deterministic data, start on History
+        app.launch()
+        return app
+    }
+
+    /// The seeded two-hour "Focus" run — tall and uniquely identified.
+    private func focusBlock(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["event-Focus"]
+    }
+
+    func testPinchInZoomsAndStaysCenteredOnFingers() throws {
+        let app = launchedApp()
+        let focus = focusBlock(app)
+        XCTAssertTrue(focus.waitForExistence(timeout: 10), "Focus block should be visible on History")
+
+        let before = focus.frame
+        add(screenshot(app, name: "1-before"))
+
+        focus.pinch(withScale: 1.8, velocity: 1.0)   // zoom in, centered on Focus
+        add(screenshot(app, name: "2-after-zoom-in"))
+
+        XCTAssertTrue(focus.waitForExistence(timeout: 3),
+                      "Focus should still be on screen after a focal zoom; before=\(before)")
+        let after = focus.frame
+        XCTAssertGreaterThan(after.height, before.height * 1.2, "zoom in should make the block taller")
+
+        let drift = abs(after.midY - before.midY)
+        XCTAssertLessThan(drift, 140,
+            "focal point drifted \(drift)pt (before midY \(before.midY) → after \(after.midY)) — zoom not centered on the pinch")
+    }
+
+    func testPinchOutShrinksBlock() throws {
+        let app = launchedApp()
+        let focus = focusBlock(app)
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        let beforeHeight = focus.frame.height
+
+        focus.pinch(withScale: 0.5, velocity: -1.0)   // zoom out
+        add(screenshot(app, name: "after-zoom-out"))
+
+        XCTAssertTrue(focus.waitForExistence(timeout: 3))
+        XCTAssertLessThan(focus.frame.height, beforeHeight, "zoom out should make the block shorter")
+    }
+
+    private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        return shot
+    }
+}

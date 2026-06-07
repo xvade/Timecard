@@ -272,13 +272,18 @@ struct HistoryView: View {
                     nowIndicator(width: geo.size.width, y: totalHeight)
                 }
 
-                // Zero-height anchor at the pinch focal time; zoom scrolls this
-                // back under the fingers (only present in the focal day).
+                // Anchor at the pinch focal time; zoom scrolls this back under
+                // the fingers (only present in the focal day). It must be placed
+                // by *layout* (a spacer of the right height) — not `.offset` —
+                // because ScrollViewReader.scrollTo uses layout frames, and an
+                // offset-positioned view still reports the day's top.
                 if focalDay == day {
-                    Color.clear
-                        .frame(width: 1, height: 0)
-                        .offset(x: gutterWidth, y: focalHourInDay * hourHeight)
-                        .id(focalAnchorID)
+                    VStack(spacing: 0) {
+                        Color.clear.frame(width: 1, height: max(0, focalHourInDay * hourHeight))
+                        Color.clear.frame(width: 1, height: 1).id(focalAnchorID)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
         }
@@ -454,6 +459,10 @@ private struct EventBlock: View {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
         )
+        // Expose each run as one element (e.g. "event-Focus") so UI tests can
+        // locate it and measure its on-screen position across a pinch.
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("event-\(TimerPath(event.timerName).displayName)")
     }
 
     /// Rough perceptual lightness to pick a legible text color.

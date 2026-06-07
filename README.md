@@ -100,14 +100,25 @@ be unit-tested in isolation and reused later (e.g. by a widget or watch app).
 
 ## Running the tests
 
-The test suite covers the timer rules, CSV formatting/escaping, duration
-formatting, and the persistence round-trip.
+**Unit tests** (`TimecardKit`) cover the timer rules, CSV formatting/escaping,
+duration formatting, folder paths, the history layout, and the persistence
+round-trip.
 
 - **Command line (fastest):**
   ```sh
   cd TimecardKit && swift test
   ```
 - **In Xcode:** select the **TimecardKit** scheme and press ⌘U.
+
+**UI tests** (`TimecardUITests`) drive real gestures the simulator CLI can't —
+notably history pinch-to-zoom — and assert behavior by measuring on-screen
+element positions (e.g. that zoom stays centered on the pinched block). They
+launch the app with `UITEST=1`, which loads deterministic in-memory data.
+
+```sh
+xcodebuild test -scheme Timecard \
+  -destination 'platform=iOS Simulator,name=iPhone 17'
+```
 
 ## Export format
 

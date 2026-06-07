@@ -1,0 +1,36 @@
+import Foundation
+import TimecardKit
+
+/// Helpers used only when the app is launched by the UI test bundle (env var
+/// `UITEST=1`). They provide deterministic, in-memory data so gesture tests —
+/// e.g. history pinch-zoom — are reproducible and don't touch real user data.
+enum UITestSupport {
+    /// Whether the app was launched by a UI test.
+    static var isRunning: Bool {
+        ProcessInfo.processInfo.environment["UITEST"] == "1"
+    }
+
+    /// A fixed set of foldered timers plus a few runs today, anchored to "now"
+    /// so the recent blocks are on screen after the initial scroll. Includes a
+    /// distinctive two-hour "Focus" run (accessibility id `event-Focus`) that
+    /// the pinch test targets and measures.
+    static func seed(now: Date = Date()) -> TimecardData {
+        let focus = TimerDefinition(name: "Work/Focus", color: .presets[0])
+        let email = TimerDefinition(name: "Work/Email", color: .presets[6])
+        let reading = TimerDefinition(name: "Personal/Reading", color: .presets[2])
+
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+
+        let entries = [
+            TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(180), stoppedAt: ago(60)),
+            TimeEntry(timerID: email.id, timerName: email.name, startedAt: ago(50), stoppedAt: ago(35)),
+        ]
+        let active = ActiveRun(timerID: reading.id, timerName: reading.name, startedAt: ago(20))
+
+        return TimecardData(
+            timers: [focus, email, reading],
+            entries: entries,
+            activeRun: active
+        )
+    }
+}
