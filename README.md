@@ -19,8 +19,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   single column, sized to their real duration so they tile without overlapping
   (only one timer runs at a time); each block is labeled with the timer's name
   when it's tall enough, and the in-progress run shows live at the bottom.
-  **Pinch to zoom** the hour density — as runs grow they reveal their name, as
-  they shrink the name drops off. Pinned day headers mark each day boundary and
+  **Pinch to zoom** the hour density, centered on the point under your fingers —
+  as runs grow they reveal their name, as they shrink the name drops off. Pinned
+  day headers mark each day boundary and
   keep the current day labeled at the top, and scrolling up loads earlier days
   indefinitely.
 - **Folders** — organize timers into folders and subfolders. The home screen is
