@@ -460,6 +460,7 @@ private struct TimelineContent: View {
             // Edit mode: dim everything and draw the selected run bright, with
             // draggable start/end handles.
             if let entry = editingEntry {
+                let bounds = store.neighborBounds(forEntry: entry.id, now: now)
                 EditingOverlay(
                     entryID: entry.id,
                     color: color(forTimerID: entry.timerID),
@@ -472,6 +473,8 @@ private struct TimelineContent: View {
                     now: now,
                     initialStart: entry.startedAt,
                     initialEnd: entry.stoppedAt,
+                    lowerBound: bounds.lower,
+                    upperBound: bounds.upper,
                     onCommit: onCommitEdit,
                     onDismiss: onDismissEdit
                 )
@@ -666,6 +669,11 @@ private struct EditingOverlay: View {
     let now: Date
     let initialStart: Date
     let initialEnd: Date
+    /// Touching edges of the adjacent runs: start can't be dragged before
+    /// `lowerBound` (previous run's end) and end can't be dragged past
+    /// `upperBound` (next run's start). `nil` = no neighbor on that side.
+    let lowerBound: Date?
+    let upperBound: Date?
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
 
@@ -676,12 +684,13 @@ private struct EditingOverlay: View {
 
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
-         initialStart: Date, initialEnd: Date,
+         initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
          onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void) {
         self.entryID = entryID; self.color = color; self.name = name
         self.earliestDay = earliestDay; self.hourHeight = hourHeight
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
+        self.lowerBound = lowerBound; self.upperBound = upperBound
         self.onCommit = onCommit; self.onDismiss = onDismiss
         _start = State(initialValue: initialStart)
         _end = State(initialValue: initialEnd)
@@ -761,9 +770,17 @@ private struct EditingOverlay: View {
         if dragBase == nil { dragBase = base }
         let proposed = snapToMinute(base.addingTimeInterval(Double(dy / hourHeight) * 3600))
         if isTop {
-            start = min(max(proposed, earliestDay), end.addingTimeInterval(-60))
+            // Can't cross the previous run's end (clamp to it), the content top,
+            // or come within a minute of this run's own end.
+            var t = max(proposed, lowerBound ?? earliestDay)
+            t = max(t, earliestDay)
+            start = min(t, end.addingTimeInterval(-60))
         } else {
-            end = max(min(proposed, now), start.addingTimeInterval(60))
+            // Can't cross the next run's start (clamp to it) or "now", or come
+            // within a minute of this run's own start.
+            var t = min(proposed, upperBound ?? now)
+            t = min(t, now)
+            end = max(t, start.addingTimeInterval(60))
         }
     }
 

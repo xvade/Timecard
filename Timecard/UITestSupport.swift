@@ -21,9 +21,12 @@ enum UITestSupport {
 
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
 
+        // "Focus" (the block the tests drag) runs 5h–3h ago, then a 1-hour gap
+        // before "Email" — so the end handle has room to drag but clamps at
+        // Email's start (the neighbor-bound test relies on this).
         let entries = [
-            TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(180), stoppedAt: ago(60)),
-            TimeEntry(timerID: email.id, timerName: email.name, startedAt: ago(50), stoppedAt: ago(35)),
+            TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(300), stoppedAt: ago(180)),
+            TimeEntry(timerID: email.id, timerName: email.name, startedAt: ago(120), stoppedAt: ago(90)),
         ]
         let active = ActiveRun(timerID: reading.id, timerName: reading.name, startedAt: ago(20))
 

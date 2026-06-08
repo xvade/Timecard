@@ -27,17 +27,24 @@ final class HistoryEditUITests: XCTestCase {
         let endHandle = app.descendants(matching: .any)["edit-handle-end"]
         XCTAssertTrue(endHandle.exists, "end handle should be present")
 
-        // Drag the end handle down to extend the run.
+        // Drag the end handle far down. There's a 1-hour gap to the next run
+        // ("Email"), so the run should grow into the gap but clamp at the
+        // neighbor's start — i.e. grow a bit, not the full drag distance.
         let start = endHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 150)))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 300)))
         add(screenshot(app, name: "after-drag"))
 
         XCTAssertTrue(editingBlock.waitForExistence(timeout: 3))
-        XCTAssertGreaterThan(editingBlock.frame.height, beforeHeight + 20,
+        let afterHeight = editingBlock.frame.height
+        XCTAssertGreaterThan(afterHeight, beforeHeight + 30,
                              "dragging the end handle down should make the run taller")
+        XCTAssertLessThan(afterHeight, beforeHeight + 130,
+                          "growth should clamp at the next run's start, not follow the full drag")
 
-        // Tapping the dim leaves edit mode.
-        app.descendants(matching: .any)["edit-dim"].tap()
+        // Tapping the dimmed area (a visible empty point above the block) leaves
+        // edit mode. (The dim element itself spans the whole content, so its own
+        // center is off-screen — tap a screen coordinate instead.)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)).tap()
         XCTAssertFalse(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 2),
                        "tapping outside should exit edit mode")
     }

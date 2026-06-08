@@ -267,6 +267,33 @@ public final class TimecardStore: ObservableObject {
         runBackup()
     }
 
+    /// The limits within which the entry with `id` may be resized without
+    /// overlapping its neighbors. `lower` is the end of the run immediately
+    /// before it (a start dragged earlier should clamp here); `upper` is the
+    /// start of the run immediately after it — including the live run, which
+    /// starts after every completed entry — (an end dragged later should clamp
+    /// here). `nil` means there is no neighbor on that side. Because only one
+    /// timer runs at a time, these are the touching edges between adjacent runs,
+    /// so clamping to them reads as "the timer was switched at that moment."
+    public func neighborBounds(forEntry id: UUID, now: Date = Date()) -> (lower: Date?, upper: Date?) {
+        guard let entry = data.entries.first(where: { $0.id == id }) else { return (nil, nil) }
+        var lower: Date?
+        var upper: Date?
+        for other in data.entries where other.id != id {
+            if other.startedAt < entry.startedAt {
+                // Immediately-preceding run = the latest-ending one before us.
+                if lower == nil || other.stoppedAt > lower! { lower = other.stoppedAt }
+            } else if other.startedAt > entry.startedAt {
+                // Immediately-following run = the earliest-starting one after us.
+                if upper == nil || other.startedAt < upper! { upper = other.startedAt }
+            }
+        }
+        if let run = data.activeRun, run.startedAt > entry.startedAt {
+            if upper == nil || run.startedAt < upper! { upper = run.startedAt }
+        }
+        return (lower, upper)
+    }
+
     // MARK: Export
 
     /// CSV text for all completed runs, ready to share. See ``CSVExporter``.

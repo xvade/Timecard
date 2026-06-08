@@ -233,6 +233,42 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(storage.saveCount, before, "no matching entry, no save")
     }
 
+    func testNeighborBoundsReturnsAdjacentEdges() {
+        // Three sequential runs of one timer: A, B, C with gaps.
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch);                 store.stopTimer(at: epoch.addingTimeInterval(600))   // A 0–600
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200)); store.stopTimer(at: epoch.addingTimeInterval(1800)) // B 1200–1800
+        store.startTimer(work.id, at: epoch.addingTimeInterval(2400)); store.stopTimer(at: epoch.addingTimeInterval(3000)) // C 2400–3000
+
+        let b = store.entries[1]
+        let bounds = store.neighborBounds(forEntry: b.id)
+        XCTAssertEqual(bounds.lower, epoch.addingTimeInterval(600), "B's lower = A's end")
+        XCTAssertEqual(bounds.upper, epoch.addingTimeInterval(2400), "B's upper = C's start")
+    }
+
+    func testNeighborBoundsAtEnds() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch);                 store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200)); store.stopTimer(at: epoch.addingTimeInterval(1800))
+
+        let first = store.entries[0]
+        XCTAssertNil(store.neighborBounds(forEntry: first.id).lower, "first run has no previous")
+        XCTAssertEqual(store.neighborBounds(forEntry: first.id).upper, epoch.addingTimeInterval(1200))
+
+        let last = store.entries[1]
+        XCTAssertEqual(store.neighborBounds(forEntry: last.id).lower, epoch.addingTimeInterval(600))
+        XCTAssertNil(store.neighborBounds(forEntry: last.id).upper, "last run has no next (and nothing running)")
+    }
+
+    func testNeighborBoundsUsesActiveRunAsUpper() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200))   // active, started after the entry
+        let entry = store.entries[0]
+        XCTAssertEqual(store.neighborBounds(forEntry: entry.id).upper, epoch.addingTimeInterval(1200),
+                       "the running timer bounds the previous entry's end")
+    }
+
     func testRestoreReplacesAllStateAndPersists() {
         // Start from some existing, running state.
         let old = store.addTimer(name: "Old Timer")
