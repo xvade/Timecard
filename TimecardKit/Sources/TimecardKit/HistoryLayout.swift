@@ -10,6 +10,9 @@ public struct DayEvent: Identifiable, Equatable {
     /// Unique within a rendered timeline (combines the source run and the day,
     /// so the two halves of a midnight-spanning run get distinct ids).
     public let id: String
+    /// The completed ``TimeEntry`` this block came from, or `nil` for the live
+    /// in-progress run (which isn't a recorded entry yet). Used to edit the run.
+    public let entryID: UUID?
     /// The timer this run belongs to (stable across renames); used to look up
     /// the run's color, and to tie back to history when editing arrives.
     public let timerID: UUID
@@ -47,13 +50,13 @@ public enum HistoryLayout {
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
 
         // Normalize completed runs and the live run into a common shape.
-        struct Run { let id: String; let timerID: UUID; let name: String; let start: Date; let stop: Date; let inProgress: Bool }
+        struct Run { let id: String; let entryID: UUID?; let timerID: UUID; let name: String; let start: Date; let stop: Date; let inProgress: Bool }
         var runs = entries.map {
-            Run(id: $0.id.uuidString, timerID: $0.timerID, name: $0.timerName,
+            Run(id: $0.id.uuidString, entryID: $0.id, timerID: $0.timerID, name: $0.timerName,
                 start: $0.startedAt, stop: $0.stoppedAt, inProgress: false)
         }
         if let run = activeRun, now > run.startedAt {
-            runs.append(Run(id: "active-\(run.timerID.uuidString)", timerID: run.timerID,
+            runs.append(Run(id: "active-\(run.timerID.uuidString)", entryID: nil, timerID: run.timerID,
                             name: run.timerName, start: run.startedAt, stop: now, inProgress: true))
         }
 
@@ -66,6 +69,7 @@ public enum HistoryLayout {
             guard clippedEnd > clippedStart else { continue } // drop zero-length slivers
             result.append(DayEvent(
                 id: "\(run.id)@\(Int(dayStart.timeIntervalSinceReferenceDate))",
+                entryID: run.entryID,
                 timerID: run.timerID,
                 timerName: run.name,
                 start: clippedStart,

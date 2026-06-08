@@ -40,6 +40,9 @@ struct HistoryView: View {
     @State private var topDayIndex = 0
     /// Bumping this asks the scroll view to animate back to "now".
     @State private var scrollToNowToken = 0
+    /// The recorded entry currently being edited on the timeline (tap a block to
+    /// enter edit mode), or `nil` when not editing.
+    @State private var editingEntryID: UUID?
 
     private var today: Date { calendar.startOfDay(for: now) }
 
@@ -81,7 +84,13 @@ struct HistoryView: View {
                 store: store,
                 topDayIndex: $topDayIndex,
                 onNeedOlderDays: loadOlderDays,
-                scrollToNowToken: scrollToNowToken
+                scrollToNowToken: scrollToNowToken,
+                editingEntryID: editingEntryID,
+                onSelectEntry: { editingEntryID = $0 },
+                onDismissEdit: { editingEntryID = nil },
+                onCommitEdit: { id, start, stop in
+                    store.updateEntry(id, startedAt: start, stoppedAt: stop)
+                }
             )
         }
         .overlay {
@@ -172,6 +181,10 @@ private struct TimelineScrollView: UIViewRepresentable {
     @Binding var topDayIndex: Int
     let onNeedOlderDays: () -> Void
     let scrollToNowToken: Int
+    let editingEntryID: UUID?
+    let onSelectEntry: (UUID) -> Void
+    let onDismissEdit: () -> Void
+    let onCommitEdit: (UUID, Date, Date) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -265,7 +278,11 @@ private struct TimelineScrollView: UIViewRepresentable {
                     width: width,
                     now: parent.now,
                     calendar: parent.calendar,
-                    store: parent.store
+                    store: parent.store,
+                    editingEntryID: parent.editingEntryID,
+                    onSelectEntry: parent.onSelectEntry,
+                    onDismissEdit: parent.onDismissEdit,
+                    onCommitEdit: parent.onCommitEdit
                 )
             )
             let size = CGSize(width: width, height: contentHeight)
@@ -278,6 +295,9 @@ private struct TimelineScrollView: UIViewRepresentable {
         func apply() {
             guard let scrollView, scrollView.bounds.width > 0 else { return }
             if !isPinching { currentHourHeight = parent.hourHeight }
+            // Lock scrolling/zoom while editing a block so handle drags don't
+            // also pan or zoom the timeline.
+            scrollView.isScrollEnabled = parent.editingEntryID == nil
             relayout(width: scrollView.bounds.width)
 
             // Keep the viewport steady when older days are prepended at the top.
@@ -345,7 +365,7 @@ private struct TimelineScrollView: UIViewRepresentable {
         // MARK: Pinch-to-zoom
 
         @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-            guard let scrollView else { return }
+            guard let scrollView, parent.editingEntryID == nil else { return }
             switch gesture.state {
             case .began:
                 isPinching = true
@@ -401,9 +421,17 @@ private struct TimelineContent: View {
     let now: Date
     let calendar: Calendar
     let store: TimecardStore
+    let editingEntryID: UUID?
+    let onSelectEntry: (UUID) -> Void
+    let onDismissEdit: () -> Void
+    let onCommitEdit: (UUID, Date, Date) -> Void
 
     private var dayHeight: CGFloat { 24 * hourHeight }
     private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
+    private var earliestDay: Date { days.first ?? now }
+    private var editingEntry: TimeEntry? {
+        editingEntryID.flatMap { id in store.entries.first { $0.id == id } }
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -421,17 +449,42 @@ private struct TimelineContent: View {
                         from: store.entries, activeRun: store.activeRun, now: now,
                         onDayStarting: day, calendar: calendar
                     ),
-                    colorFor: color(for:)
+                    editingEntryID: editingEntryID,
+                    colorFor: color(for:),
+                    onSelectEntry: onSelectEntry
                 )
                 .frame(width: width, height: dayHeight, alignment: .topLeading)
                 .offset(y: CGFloat(index) * dayHeight)
+            }
+
+            // Edit mode: dim everything and draw the selected run bright, with
+            // draggable start/end handles.
+            if let entry = editingEntry {
+                EditingOverlay(
+                    entryID: entry.id,
+                    color: color(forTimerID: entry.timerID),
+                    name: TimerPath(entry.timerName).displayName,
+                    earliestDay: earliestDay,
+                    hourHeight: hourHeight,
+                    gutterWidth: gutterWidth,
+                    width: width,
+                    totalHeight: totalHeight,
+                    now: now,
+                    initialStart: entry.startedAt,
+                    initialEnd: entry.stoppedAt,
+                    onCommit: onCommitEdit,
+                    onDismiss: onDismissEdit
+                )
+                .id(entry.id)
             }
         }
         .frame(width: width, height: totalHeight, alignment: .topLeading)
     }
 
-    private func color(for event: DayEvent) -> Color {
-        if let timer = store.timers.first(where: { $0.id == event.timerID }) {
+    private func color(for event: DayEvent) -> Color { color(forTimerID: event.timerID) }
+
+    private func color(forTimerID timerID: UUID) -> Color {
+        if let timer = store.timers.first(where: { $0.id == timerID }) {
             return Color(timer.color)
         }
         return Color(.systemGray)
@@ -452,7 +505,9 @@ private struct DayColumn: View {
     let width: CGFloat
     let now: Date
     let events: [DayEvent]
+    let editingEntryID: UUID?
     let colorFor: (DayEvent) -> Color
+    let onSelectEntry: (UUID) -> Void
 
     private var blockWidth: CGFloat { max(0, width - gutterWidth - 8) }
     private var nowY: CGFloat { CGFloat(now.timeIntervalSince(day) / 3600) * hourHeight }
@@ -477,14 +532,19 @@ private struct DayColumn: View {
                     .offset(x: gutterWidth - 4, y: nowY - 4)
             }
 
+            // The block being edited is hidden here; the editing overlay draws it
+            // bright on top so dragging it doesn't reveal a dimmed ghost.
             ForEach(events) { event in
-                EventBlock(
-                    event: event,
-                    color: colorFor(event),
-                    width: blockWidth,
-                    height: max(2, CGFloat(event.duration / 3600) * hourHeight)
-                )
-                .offset(x: gutterWidth, y: CGFloat(event.start.timeIntervalSince(day) / 3600) * hourHeight)
+                if event.entryID == nil || event.entryID != editingEntryID {
+                    EventBlock(
+                        event: event,
+                        color: colorFor(event),
+                        width: blockWidth,
+                        height: max(2, CGFloat(event.duration / 3600) * hourHeight),
+                        onTap: event.entryID.map { id in { onSelectEntry(id) } }
+                    )
+                    .offset(x: gutterWidth, y: CGFloat(event.start.timeIntervalSince(day) / 3600) * hourHeight)
+                }
             }
         }
         .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
@@ -536,6 +596,9 @@ private struct EventBlock: View {
     let color: Color
     let width: CGFloat
     let height: CGFloat
+    /// Tapping enters edit mode for this run; `nil` for the (non-editable) live
+    /// run, which therefore isn't tappable.
+    var onTap: (() -> Void)?
 
     private var fitsName: Bool { height >= 16 }
     private var cornerRadius: CGFloat { min(6, height / 2) }
@@ -573,6 +636,8 @@ private struct EventBlock: View {
         // locate it and measure its on-screen position across a pinch.
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("event-\(TimerPath(event.timerName).displayName)")
+        .contentShape(Rectangle())
+        .onTapGesture { onTap?() }
     }
 
     private func isLight(_ color: Color) -> Bool {
@@ -581,6 +646,141 @@ private struct EventBlock: View {
         ui.getRed(&r, green: &g, blue: &b, alpha: &a)
         return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
     }
+}
+
+// MARK: - Editing overlay
+
+/// The edit-mode layer for one run: dims the whole timeline, draws the selected
+/// run bright on top, and provides draggable start/end handles. Times are held
+/// in local state for live feedback and committed (via ``onCommit``) when a drag
+/// ends; tapping the dimmed area calls ``onDismiss``.
+private struct EditingOverlay: View {
+    let entryID: UUID
+    let color: Color
+    let name: String
+    let earliestDay: Date
+    let hourHeight: CGFloat
+    let gutterWidth: CGFloat
+    let width: CGFloat
+    let totalHeight: CGFloat
+    let now: Date
+    let initialStart: Date
+    let initialEnd: Date
+    let onCommit: (UUID, Date, Date) -> Void
+    let onDismiss: () -> Void
+
+    @State private var start: Date
+    @State private var end: Date
+    /// Time of the handle being dragged, captured at the drag's first change.
+    @State private var dragBase: Date?
+
+    init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
+         gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
+         initialStart: Date, initialEnd: Date,
+         onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void) {
+        self.entryID = entryID; self.color = color; self.name = name
+        self.earliestDay = earliestDay; self.hourHeight = hourHeight
+        self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
+        self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
+        self.onCommit = onCommit; self.onDismiss = onDismiss
+        _start = State(initialValue: initialStart)
+        _end = State(initialValue: initialEnd)
+    }
+
+    private var blockWidth: CGFloat { max(0, width - gutterWidth - 8) }
+    private var textColor: Color { isLight(color) ? .black : .white }
+    private func y(_ date: Date) -> CGFloat {
+        CGFloat(date.timeIntervalSince(earliestDay) / 3600) * hourHeight
+    }
+
+    var body: some View {
+        let topY = y(start)
+        let botY = y(end)
+        ZStack(alignment: .topLeading) {
+            // Dim everything; tap to leave edit mode.
+            Color.black.opacity(0.5)
+                .frame(width: width, height: totalHeight)
+                .contentShape(Rectangle())
+                .onTapGesture { onDismiss() }
+                .accessibilityIdentifier("edit-dim")
+
+            // The run, bright, on top of the dim.
+            VStack(alignment: .leading, spacing: 0) {
+                if botY - topY >= 16 {
+                    Text(name)
+                        .font(.caption).fontWeight(.semibold)
+                        .foregroundStyle(textColor)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6).padding(.top, 3)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: blockWidth, height: max(4, botY - topY), alignment: .topLeading)
+            .background(color)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .offset(x: gutterWidth, y: topY)
+            .accessibilityIdentifier("editing-block")
+
+            handle(isTop: true, atY: topY, time: start)
+            handle(isTop: false, atY: botY, time: end)
+        }
+    }
+
+    /// A draggable grab strip (44pt tall, centered on the edge) with a knob and a
+    /// time bubble. Dragging adjusts the corresponding end of the run.
+    private func handle(isTop: Bool, atY: CGFloat, time: Date) -> some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(color)
+                .frame(width: blockWidth, height: 3)
+                .offset(x: gutterWidth, y: 22 - 1.5)
+            Circle().fill(Color(.systemBackground))
+                .overlay(Circle().strokeBorder(color, lineWidth: 3))
+                .frame(width: 22, height: 22)
+                .offset(x: gutterWidth - 6, y: 22 - 11)
+            Text(Self.timeFormatter.string(from: time))
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(Capsule().fill(color))
+                .foregroundStyle(textColor)
+                .fixedSize()
+                .offset(x: gutterWidth + 22, y: isTop ? 0 : 22)
+        }
+        .frame(width: width, height: 44, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .offset(x: 0, y: atY - 22)
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { drag(isTop: isTop, dy: $0.translation.height) }
+                .onEnded { _ in dragBase = nil; onCommit(entryID, start, end) }
+        )
+        .accessibilityIdentifier(isTop ? "edit-handle-start" : "edit-handle-end")
+    }
+
+    private func drag(isTop: Bool, dy: CGFloat) {
+        let base = dragBase ?? (isTop ? start : end)
+        if dragBase == nil { dragBase = base }
+        let proposed = snapToMinute(base.addingTimeInterval(Double(dy / hourHeight) * 3600))
+        if isTop {
+            start = min(max(proposed, earliestDay), end.addingTimeInterval(-60))
+        } else {
+            end = max(min(proposed, now), start.addingTimeInterval(60))
+        }
+    }
+
+    private func snapToMinute(_ date: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded() * 60)
+    }
+
+    private func isLight(_ color: Color) -> Bool {
+        let ui = UIColor(color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.6
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("jmm"); return f
+    }()
 }
 
 #Preview {

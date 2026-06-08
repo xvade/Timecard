@@ -24,6 +24,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   timeline re-lays out live and stays centered on the point under your fingers
   (backed by a `UIScrollView` so the scroll offset is driven directly each
   frame), and as runs grow they reveal their name / shrink it away.
+- **Edit a run** — tap a recorded block to enter edit mode: everything else dims,
+  and you drag the start/end handles (with live time labels) to correct the run's
+  times. Tap the dimmed area to finish.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
   while the running-timer header and Stop button stay pinned. Folders are

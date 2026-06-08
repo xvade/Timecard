@@ -192,6 +192,47 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(storage.saveCount, before + 1)
     }
 
+    func testUpdateEntryAdjustsTimesAndPersists() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 600)
+        store.stopTimer()
+        let entry = store.entries[0]
+        let before = storage.saveCount
+
+        let newStart = entry.startedAt.addingTimeInterval(-300)
+        let newStop = entry.stoppedAt.addingTimeInterval(120)
+        store.updateEntry(entry.id, startedAt: newStart, stoppedAt: newStop)
+
+        XCTAssertEqual(store.entries[0].startedAt, newStart)
+        XCTAssertEqual(store.entries[0].stoppedAt, newStop)
+        XCTAssertGreaterThan(storage.saveCount, before, "editing an entry persists")
+    }
+
+    func testUpdateEntryOrdersTimesAndEnforcesMinimumDuration() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 600)
+        store.stopTimer()
+        let entry = store.entries[0]
+
+        // Pass stop before start: it should be ordered, and held >= 60s apart.
+        store.updateEntry(entry.id, startedAt: entry.startedAt, stoppedAt: entry.startedAt.addingTimeInterval(-100))
+        let edited = store.entries[0]
+        XCTAssertLessThanOrEqual(edited.startedAt, edited.stoppedAt)
+        XCTAssertGreaterThanOrEqual(edited.duration, 60)
+    }
+
+    func testUpdateUnknownEntryIsIgnored() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 60)
+        store.stopTimer()
+        let before = storage.saveCount
+        store.updateEntry(UUID(), startedAt: epoch, stoppedAt: epoch.addingTimeInterval(60))
+        XCTAssertEqual(storage.saveCount, before, "no matching entry, no save")
+    }
+
     func testRestoreReplacesAllStateAndPersists() {
         // Start from some existing, running state.
         let old = store.addTimer(name: "Old Timer")

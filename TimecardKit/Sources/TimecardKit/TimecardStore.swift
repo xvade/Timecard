@@ -245,6 +245,28 @@ public final class TimecardStore: ObservableObject {
         persist()
     }
 
+    // MARK: Editing recorded runs
+
+    /// Adjusts the start/stop times of the completed entry with `id` (e.g. from
+    /// dragging it on the history timeline). The two times are ordered and held
+    /// at least `minimumDuration` apart, so an edit can never invert or collapse a
+    /// run. Unknown ids are ignored.
+    public func updateEntry(
+        _ id: UUID,
+        startedAt: Date,
+        stoppedAt: Date,
+        minimumDuration: TimeInterval = 60
+    ) {
+        guard let index = data.entries.firstIndex(where: { $0.id == id }) else { return }
+        let start = min(startedAt, stoppedAt)
+        let stop = max(startedAt, stoppedAt, start.addingTimeInterval(minimumDuration))
+        guard data.entries[index].startedAt != start || data.entries[index].stoppedAt != stop else { return }
+        data.entries[index].startedAt = start
+        data.entries[index].stoppedAt = stop
+        persist()
+        runBackup()
+    }
+
     // MARK: Export
 
     /// CSV text for all completed runs, ready to share. See ``CSVExporter``.

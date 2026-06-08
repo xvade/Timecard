@@ -75,8 +75,10 @@ public struct TimeEntry: Identifiable, Codable, Equatable, Hashable {
     public let timerID: UUID
     /// The timer's name captured when this run was recorded.
     public var timerName: String
-    public let startedAt: Date
-    public let stoppedAt: Date
+    /// Start/stop are mutable so a recorded run can be corrected (e.g. by editing
+    /// it on the history timeline).
+    public var startedAt: Date
+    public var stoppedAt: Date
 
     public init(
         id: UUID = UUID(),
