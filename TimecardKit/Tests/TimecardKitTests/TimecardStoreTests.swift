@@ -233,6 +233,38 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(storage.saveCount, before, "no matching entry, no save")
     }
 
+    func testDeleteEntryRemovesItAndPersists() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id); advance(by: 60); store.stopTimer()
+        store.startTimer(work.id); advance(by: 60); store.stopTimer()
+        XCTAssertEqual(store.entries.count, 2)
+        let target = store.entries[0]
+        let before = storage.saveCount
+
+        store.deleteEntry(target.id)
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertFalse(store.entries.contains { $0.id == target.id })
+        XCTAssertGreaterThan(storage.saveCount, before)
+
+        store.deleteEntry(UUID())   // unknown -> no-op
+        XCTAssertEqual(store.entries.count, 1)
+    }
+
+    func testReassignEntryUpdatesTimerAndName() {
+        let work = store.addTimer(name: "Work")
+        let errand = store.addTimer(name: "Personal/Errands")
+        store.startTimer(work.id); advance(by: 60); store.stopTimer()
+        let entry = store.entries[0]
+        XCTAssertEqual(entry.timerID, work.id)
+
+        store.reassignEntry(entry.id, toTimer: errand.id)
+        XCTAssertEqual(store.entries[0].timerID, errand.id)
+        XCTAssertEqual(store.entries[0].timerName, "Personal/Errands", "name snapshot follows the new timer")
+
+        store.reassignEntry(entry.id, toTimer: UUID())   // unknown timer -> no-op
+        XCTAssertEqual(store.entries[0].timerID, errand.id)
+    }
+
     func testNeighborBoundsReturnsAdjacentEdges() {
         // Three sequential runs of one timer: A, B, C with gaps.
         let work = store.addTimer(name: "Work")

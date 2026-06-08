@@ -43,6 +43,9 @@ struct HistoryView: View {
     /// The recorded entry currently being edited on the timeline (tap a block to
     /// enter edit mode), or `nil` when not editing.
     @State private var editingEntryID: UUID?
+    /// The entry whose details popup (delete / change timer) is open, if any.
+    /// Set by tapping a block a second time while in edit mode.
+    @State private var detailsEntry: EntryRef?
 
     private var today: Date { calendar.startOfDay(for: now) }
 
@@ -90,7 +93,8 @@ struct HistoryView: View {
                 onDismissEdit: { editingEntryID = nil },
                 onCommitEdit: { id, start, stop in
                     store.updateEntry(id, startedAt: start, stoppedAt: stop)
-                }
+                },
+                onEditDetails: { detailsEntry = EntryRef(id: $0) }
             )
         }
         .overlay {
@@ -101,6 +105,10 @@ struct HistoryView: View {
                     description: Text("Start a timer and your runs will appear here.")
                 )
             }
+        }
+        .sheet(item: $detailsEntry) { ref in
+            BlockDetailsSheet(entryID: ref.id, onDeleted: { editingEntryID = nil })
+                .environmentObject(store)
         }
         .onAppear { now = Date() }
         .onChange(of: scenePhase) { _, phase in
@@ -185,6 +193,7 @@ private struct TimelineScrollView: UIViewRepresentable {
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onEditDetails: (UUID) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -282,7 +291,8 @@ private struct TimelineScrollView: UIViewRepresentable {
                     editingEntryID: parent.editingEntryID,
                     onSelectEntry: parent.onSelectEntry,
                     onDismissEdit: parent.onDismissEdit,
-                    onCommitEdit: parent.onCommitEdit
+                    onCommitEdit: parent.onCommitEdit,
+                    onEditDetails: parent.onEditDetails
                 )
             )
             let size = CGSize(width: width, height: contentHeight)
@@ -425,6 +435,7 @@ private struct TimelineContent: View {
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onEditDetails: (UUID) -> Void
 
     private var dayHeight: CGFloat { 24 * hourHeight }
     private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
@@ -476,7 +487,8 @@ private struct TimelineContent: View {
                     lowerBound: bounds.lower,
                     upperBound: bounds.upper,
                     onCommit: onCommitEdit,
-                    onDismiss: onDismissEdit
+                    onDismiss: onDismissEdit,
+                    onShowDetails: onEditDetails
                 )
                 .id(entry.id)
             }
@@ -676,6 +688,8 @@ private struct EditingOverlay: View {
     let upperBound: Date?
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
+    /// Tapping the (already-selected) block opens its details popup.
+    let onShowDetails: (UUID) -> Void
 
     @State private var start: Date
     @State private var end: Date
@@ -685,13 +699,14 @@ private struct EditingOverlay: View {
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
          initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
-         onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void) {
+         onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void,
+         onShowDetails: @escaping (UUID) -> Void) {
         self.entryID = entryID; self.color = color; self.name = name
         self.earliestDay = earliestDay; self.hourHeight = hourHeight
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
         self.lowerBound = lowerBound; self.upperBound = upperBound
-        self.onCommit = onCommit; self.onDismiss = onDismiss
+        self.onCommit = onCommit; self.onDismiss = onDismiss; self.onShowDetails = onShowDetails
         _start = State(initialValue: initialStart)
         _end = State(initialValue: initialEnd)
     }
@@ -729,6 +744,8 @@ private struct EditingOverlay: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .offset(x: gutterWidth, y: topY)
             .accessibilityIdentifier("editing-block")
+            // Tap the already-selected block to open its details popup.
+            .onTapGesture { onShowDetails(entryID) }
 
             handle(isTop: true, atY: topY, time: start)
             handle(isTop: false, atY: botY, time: end)
@@ -798,6 +815,72 @@ private struct EditingOverlay: View {
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("jmm"); return f
     }()
+}
+
+// MARK: - Block details popup
+
+/// Identifiable wrapper so an entry id can drive a `.sheet(item:)`.
+private struct EntryRef: Identifiable { let id: UUID }
+
+/// The details popup for a run, opened by tapping a block while editing it.
+/// Lets you reassign the run to a different timer or delete it.
+private struct BlockDetailsSheet: View {
+    let entryID: UUID
+    /// Called after a delete so the caller can also leave edit mode.
+    let onDeleted: () -> Void
+
+    @EnvironmentObject private var store: TimecardStore
+    @Environment(\.dismiss) private var dismiss
+
+    private var entry: TimeEntry? { store.entries.first { $0.id == entryID } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Timer") {
+                    ForEach(store.timers) { timer in
+                        Button {
+                            store.reassignEntry(entryID, toTimer: timer.id)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Circle().fill(Color(timer.color)).frame(width: 12, height: 12)
+                                Text(timer.name)
+                                    .foregroundStyle(Color.primary)
+                                Spacer()
+                                if entry?.timerID == timer.id {
+                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("reassign-\(TimerPath(timer.name).displayName)")
+                    }
+                    if store.timers.isEmpty {
+                        Text("No timers to assign.").foregroundStyle(.secondary)
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        store.deleteEntry(entryID)
+                        onDeleted()
+                        dismiss()
+                    } label: {
+                        Label("Delete Entry", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("delete-entry")
+                }
+            }
+            .navigationTitle("Edit Run")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
 }
 
 #Preview {

@@ -49,6 +49,51 @@ final class HistoryEditUITests: XCTestCase {
                        "tapping outside should exit edit mode")
     }
 
+    /// Tapping a block a second time (while editing) opens its details popup,
+    /// from which the run can be deleted.
+    func testDetailsPopupDeletesRun() throws {
+        let app = launchedApp()
+        let focus = app.descendants(matching: .any)["event-Focus"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        focus.tap()                                   // enter edit mode
+
+        let editingBlock = app.descendants(matching: .any)["editing-block"]
+        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3))
+        editingBlock.tap()                            // tap again -> details popup
+
+        let deleteButton = app.descendants(matching: .any)["delete-entry"]
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "details popup should offer Delete")
+        add(screenshot(app, name: "details-popup"))
+        deleteButton.tap()
+
+        XCTAssertFalse(app.descendants(matching: .any)["event-Focus"].waitForExistence(timeout: 3),
+                       "deleting should remove the run from the timeline")
+    }
+
+    /// The details popup can reassign the run to a different timer.
+    func testDetailsPopupReassignsTimer() throws {
+        let app = launchedApp()
+        let focus = app.descendants(matching: .any)["event-Focus"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        focus.tap()
+        app.descendants(matching: .any)["editing-block"].tap()
+
+        let reassign = app.descendants(matching: .any)["reassign-Errands"]
+        XCTAssertTrue(reassign.waitForExistence(timeout: 3), "popup should list timers to reassign")
+        reassign.tap()
+
+        // Reassign keeps the block in edit mode; leave edit mode so the run
+        // re-renders under its new timer's name.
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)).tap()
+
+        // The run now belongs to "Errands" and no longer to "Focus".
+        XCTAssertTrue(app.descendants(matching: .any)["event-Errands"].waitForExistence(timeout: 3),
+                      "the run should now show under the reassigned timer")
+        XCTAssertFalse(app.descendants(matching: .any)["event-Focus"].exists,
+                       "the run no longer belongs to the old timer")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

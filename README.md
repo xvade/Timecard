@@ -27,7 +27,8 @@ timer to switch to it, and export your history as CSV to your laptop.
 - **Edit a run** — tap a recorded block to enter edit mode: everything else dims,
   and you drag the start/end handles (with live time labels) to correct the run's
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's
-  edge, as if the timer had been switched at that moment. Tap the dimmed area to
+  edge, as if the timer had been switched at that moment. Tap the block again for
+  a details popup to **change its timer** or **delete** it. Tap the dimmed area to
   finish.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; a breadcrumb walks back out),

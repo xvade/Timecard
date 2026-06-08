@@ -267,6 +267,26 @@ public final class TimecardStore: ObservableObject {
         runBackup()
     }
 
+    /// Deletes the recorded entry with `id`. Unknown ids are ignored.
+    public func deleteEntry(_ id: UUID) {
+        guard data.entries.contains(where: { $0.id == id }) else { return }
+        data.entries.removeAll { $0.id == id }
+        persist()
+        runBackup()
+    }
+
+    /// Reassigns the entry with `id` to a different timer, snapshotting that
+    /// timer's current name onto the run (so exports/history reflect the new
+    /// timer). Unknown entry or timer ids are ignored.
+    public func reassignEntry(_ id: UUID, toTimer timerID: UUID) {
+        guard let index = data.entries.firstIndex(where: { $0.id == id }),
+              let timer = data.timers.first(where: { $0.id == timerID }) else { return }
+        data.entries[index].timerID = timer.id
+        data.entries[index].timerName = timer.name
+        persist()
+        runBackup()
+    }
+
     /// The limits within which the entry with `id` may be resized without
     /// overlapping its neighbors. `lower` is the end of the run immediately
     /// before it (a start dragged earlier should clamp here); `upper` is the

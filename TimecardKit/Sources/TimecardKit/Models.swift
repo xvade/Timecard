@@ -70,9 +70,9 @@ public struct TimerDefinition: Identifiable, Codable, Equatable, Hashable {
 /// name the run was logged under, even if the timer is later renamed or deleted.
 public struct TimeEntry: Identifiable, Codable, Equatable, Hashable {
     public let id: UUID
-    /// The timer this run belongs to (stable across renames). Retained so future
-    /// features can group/filter by timer even after a rename.
-    public let timerID: UUID
+    /// The timer this run belongs to (stable across renames). Mutable so a run
+    /// can be reassigned to a different timer when editing history.
+    public var timerID: UUID
     /// The timer's name captured when this run was recorded.
     public var timerName: String
     /// Start/stop are mutable so a recorded run can be corrected (e.g. by editing
