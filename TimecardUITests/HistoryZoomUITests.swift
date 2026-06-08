@@ -49,6 +49,21 @@ final class HistoryZoomUITests: XCTestCase {
         XCTAssertLessThan(focus.frame.height, before, "zoom out should make the block shorter")
     }
 
+    /// Zooming all the way in must not crash (regression guard for the
+    /// large-drawing-surface out-of-memory crash).
+    func testAggressiveZoomInDoesNotCrash() throws {
+        let app = launchedApp()
+        let focus = focusBlock(app)
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        focus.pinch(withScale: 6.0, velocity: 3.0)   // zoom way in
+        focus.pinch(withScale: 5.0, velocity: 2.0)   // and again, near max
+        add(screenshot(app, name: "after-aggressive-zoom"))
+        // If the app crashed, the element query below can't run.
+        XCTAssertTrue(app.descendants(matching: .any)["event-Focus"].waitForExistence(timeout: 3)
+                      || app.staticTexts["Today"].exists,
+                      "app should still be alive and showing the timeline")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

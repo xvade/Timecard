@@ -233,15 +233,33 @@ private struct TimelineScrollView: UIViewRepresentable {
 
         private var dayHeight: CGFloat { 24 * currentHourHeight }
         private var contentHeight: CGFloat { CGFloat(parent.days.count) * dayHeight }
+        /// Range of day indices currently rendered (see windowing in `relayout`).
+        private var lastRenderedRange: Range<Int> = 0..<0
 
         // MARK: Layout
+
+        /// The days whose rows are worth building right now: those overlapping the
+        /// viewport, plus a one-day buffer above and below. Only these are
+        /// rendered (the rest is empty space inside a full-height container), so
+        /// the SwiftUI tree stays small — fast to rebuild each pinch frame and
+        /// free of giant offscreen drawing surfaces.
+        private func visibleRange() -> Range<Int> {
+            guard let scrollView, currentHourHeight > 0, !parent.days.isEmpty else { return 0..<0 }
+            let dh = dayHeight
+            let first = max(0, Int(scrollView.contentOffset.y / dh) - 1)
+            let last = min(parent.days.count, Int((scrollView.contentOffset.y + scrollView.bounds.height) / dh) + 2)
+            return first..<max(first, last)
+        }
 
         /// Pushes the current days/density into the hosting view and resizes the
         /// scroll content. Never touches the scroll offset.
         private func relayout(width: CGFloat) {
+            let range = visibleRange()
+            lastRenderedRange = range
             host.rootView = AnyView(
                 TimelineContent(
                     days: parent.days,
+                    visibleRange: range,
                     hourHeight: currentHourHeight,
                     gutterWidth: parent.gutterWidth,
                     width: width,
@@ -313,6 +331,11 @@ private struct TimelineScrollView: UIViewRepresentable {
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard !isPinching else { return }
             reportTopDay()
+            // Re-window only when scrolling brings new days into range (positions
+            // are absolute, so days already rendered stay correct meanwhile).
+            if visibleRange() != lastRenderedRange {
+                relayout(width: scrollView.bounds.width)
+            }
             // Near the top edge, ask for older days.
             if scrollView.contentOffset.y < scrollView.bounds.height * 0.5 {
                 parent.onNeedOlderDays()
@@ -365,10 +388,13 @@ private struct TimelineScrollView: UIViewRepresentable {
 
 // MARK: - Timeline content (the scroll view's content)
 
-/// A plain vertical stack of full-day columns, rendered at a fixed width and the
-/// current density. Lives inside the `UIScrollView`'s hosting view.
+/// The scroll view's content: a full-height container in which only the days in
+/// `visibleRange` are actually rendered, each placed at its absolute position.
+/// Everything else is empty space, so the tree stays small regardless of how
+/// many days are loaded.
 private struct TimelineContent: View {
     let days: [Date]
+    let visibleRange: Range<Int>
     let hourHeight: CGFloat
     let gutterWidth: CGFloat
     let width: CGFloat
@@ -376,9 +402,14 @@ private struct TimelineContent: View {
     let calendar: Calendar
     let store: TimecardStore
 
+    private var dayHeight: CGFloat { 24 * hourHeight }
+    private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
+
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(days, id: \.self) { day in
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: width, height: totalHeight)
+            ForEach(visibleRange, id: \.self) { index in
+                let day = days[index]
                 DayColumn(
                     day: day,
                     isToday: calendar.isDate(day, inSameDayAs: now),
@@ -392,10 +423,11 @@ private struct TimelineContent: View {
                     ),
                     colorFor: color(for:)
                 )
-                .frame(width: width, height: 24 * hourHeight)
+                .frame(width: width, height: dayHeight, alignment: .topLeading)
+                .offset(y: CGFloat(index) * dayHeight)
             }
         }
-        .frame(width: width)
+        .frame(width: width, height: totalHeight, alignment: .topLeading)
     }
 
     private func color(for event: DayEvent) -> Color {
@@ -408,9 +440,10 @@ private struct TimelineContent: View {
 
 // MARK: - One day
 
-/// A single day's 24-hour column: the hour grid + labels (drawn with a `Canvas`
-/// so the whole grid is one view), a labeled boundary line at midnight, the red
-/// "now" line on today, and the day's runs as ``EventBlock`` views.
+/// A single day's 24-hour column: a stack of lightweight hour rows (a hairline +
+/// hour label each — no large drawing surface, so it's crash-proof at any zoom),
+/// a stronger day-boundary line, the red "now" line on today, and the day's runs
+/// as ``EventBlock`` views.
 private struct DayColumn: View {
     let day: Date
     let isToday: Bool
@@ -426,37 +459,22 @@ private struct DayColumn: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Canvas { context, size in
-                let lineColor = Color(.separator).opacity(0.5)
-                for hour in 0...24 {
-                    let y = CGFloat(hour) * hourHeight
-                    var line = Path()
-                    line.move(to: CGPoint(x: gutterWidth, y: y))
-                    line.addLine(to: CGPoint(x: size.width, y: y))
-                    context.stroke(line, with: .color(lineColor), lineWidth: 0.5)
-                    if hour < 24 {
-                        let label = Text(Self.hourLabel(hour))
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        context.draw(label, at: CGPoint(x: gutterWidth - 6, y: y + 2), anchor: .topTrailing)
-                    }
+            VStack(spacing: 0) {
+                ForEach(0..<24, id: \.self) { hour in
+                    HourRow(hour: hour, hourHeight: hourHeight, gutterWidth: gutterWidth, width: width)
                 }
-                // Stronger day-boundary line at the top.
-                var boundary = Path()
-                boundary.move(to: CGPoint(x: 0, y: 0.5))
-                boundary.addLine(to: CGPoint(x: size.width, y: 0.5))
-                context.stroke(boundary, with: .color(Color(.separator)), lineWidth: 1)
-                // Red "now" line on today.
-                if isToday {
-                    var nowLine = Path()
-                    nowLine.move(to: CGPoint(x: gutterWidth, y: nowY))
-                    nowLine.addLine(to: CGPoint(x: size.width, y: nowY))
-                    context.stroke(nowLine, with: .color(.red), lineWidth: 2)
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: gutterWidth - 4, y: nowY - 4, width: 8, height: 8)),
-                        with: .color(.red)
-                    )
-                }
+            }
+
+            // Stronger day-boundary line at the top.
+            Rectangle().fill(Color(.separator)).frame(width: width, height: 1)
+
+            if isToday {
+                Rectangle().fill(.red)
+                    .frame(width: blockWidth, height: 2)
+                    .offset(x: gutterWidth, y: nowY - 1)
+                Circle().fill(.red)
+                    .frame(width: 8, height: 8)
+                    .offset(x: gutterWidth - 4, y: nowY - 4)
             }
 
             ForEach(events) { event in
@@ -471,9 +489,31 @@ private struct DayColumn: View {
         }
         .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
     }
+}
 
-    /// Locale-aware hour label (e.g. "9 AM" / "21"), computed via a GMT-anchored
-    /// formatter so `hour` maps cleanly regardless of device time zone.
+/// One hour's gridline + right-aligned hour label, occupying `hourHeight` points.
+private struct HourRow: View {
+    let hour: Int
+    let hourHeight: CGFloat
+    let gutterWidth: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(Color(.separator).opacity(0.5))
+                .frame(width: max(0, width - gutterWidth), height: 0.5)
+                .offset(x: gutterWidth)
+            Text(Self.hourLabel(hour))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: gutterWidth - 8, alignment: .trailing)
+                .offset(y: -6)
+        }
+        .frame(width: width, height: hourHeight, alignment: .topLeading)
+    }
+
+    /// Locale-aware hour label (e.g. "9 AM" / "21"), via a GMT-anchored formatter
+    /// so `hour` maps cleanly regardless of device time zone.
     private static func hourLabel(_ hour: Int) -> String {
         formatter.string(from: Date(timeIntervalSince1970: TimeInterval(hour) * 3600))
     }
