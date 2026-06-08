@@ -78,9 +78,16 @@ final class HistoryEditUITests: XCTestCase {
         focus.tap()
         app.descendants(matching: .any)["editing-block"].tap()
 
-        let reassign = app.descendants(matching: .any)["reassign-Errands"]
-        XCTAssertTrue(reassign.waitForExistence(timeout: 3), "popup should list timers to reassign")
-        reassign.tap()
+        // The picker is the home-screen folder browser: open "Personal", then
+        // pick "Errands".
+        let personalFolder = app.descendants(matching: .any)["folder-Personal"]
+        XCTAssertTrue(personalFolder.waitForExistence(timeout: 3), "popup should show folders to browse")
+        add(screenshot(app, name: "timer-picker"))
+        personalFolder.tap()
+
+        let errands = app.descendants(matching: .any)["timer-Errands"]
+        XCTAssertTrue(errands.waitForExistence(timeout: 3), "browsing into the folder should show its timers")
+        errands.tap()
 
         // Reassign keeps the block in edit mode; leave edit mode so the run
         // re-renders under its new timer's name.

@@ -13,6 +13,9 @@ struct TimerButton: View {
     /// When `true`, show the timer's folder path above its name. Used in search
     /// results (where timers from different folders are mixed) to disambiguate.
     var showsFolderPath: Bool = false
+    /// Replaces the default "Tap to start" subtitle when set (e.g. "Tap to
+    /// assign" in the reassignment picker).
+    var subtitleOverride: String? = nil
     /// Invoked on tap; the caller starts/restarts this timer.
     let action: () -> Void
 
@@ -43,7 +46,7 @@ struct TimerButton: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                Text(isActive ? "Running · tap to restart" : "Tap to start")
+                Text(subtitleOverride ?? (isActive ? "Running · tap to restart" : "Tap to start"))
                     .font(.caption2)
                     .opacity(0.8)
             }
@@ -62,6 +65,7 @@ struct TimerButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(timer.name)
+        .accessibilityIdentifier("timer-\(timer.displayName)")
         .accessibilityHint(isActive ? "Running. Double tap to restart." : "Double tap to start.")
     }
 }
@@ -111,6 +115,7 @@ struct FolderCell: View {
             }
         }
         .accessibilityLabel("\(name) folder, \(itemCount) items")
+        .accessibilityIdentifier("folder-\(name)")
         .accessibilityHint("Double tap to open.")
     }
 }

@@ -823,7 +823,8 @@ private struct EditingOverlay: View {
 private struct EntryRef: Identifiable { let id: UUID }
 
 /// The details popup for a run, opened by tapping a block while editing it.
-/// Lets you reassign the run to a different timer or delete it.
+/// Reassign the run by browsing the same folder UI as the home screen, or
+/// delete it.
 private struct BlockDetailsSheet: View {
     let entryID: UUID
     /// Called after a delete so the caller can also leave edit mode.
@@ -836,42 +837,25 @@ private struct BlockDetailsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Timer") {
-                    ForEach(store.timers) { timer in
-                        Button {
-                            store.reassignEntry(entryID, toTimer: timer.id)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 10) {
-                                Circle().fill(Color(timer.color)).frame(width: 12, height: 12)
-                                Text(timer.name)
-                                    .foregroundStyle(Color.primary)
-                                Spacer()
-                                if entry?.timerID == timer.id {
-                                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                        .accessibilityIdentifier("reassign-\(TimerPath(timer.name).displayName)")
-                    }
-                    if store.timers.isEmpty {
-                        Text("No timers to assign.").foregroundStyle(.secondary)
-                    }
+            VStack(spacing: 0) {
+                TimerPickerView(currentTimerID: entry?.timerID) { timerID in
+                    store.reassignEntry(entryID, toTimer: timerID)
+                    dismiss()
                 }
 
-                Section {
-                    Button(role: .destructive) {
-                        store.deleteEntry(entryID)
-                        onDeleted()
-                        dismiss()
-                    } label: {
-                        Label("Delete Entry", systemImage: "trash")
-                    }
-                    .accessibilityIdentifier("delete-entry")
+                Divider()
+                Button(role: .destructive) {
+                    store.deleteEntry(entryID)
+                    onDeleted()
+                    dismiss()
+                } label: {
+                    Label("Delete Entry", systemImage: "trash")
+                        .frame(maxWidth: .infinity)
                 }
+                .padding()
+                .accessibilityIdentifier("delete-entry")
             }
-            .navigationTitle("Edit Run")
+            .navigationTitle("Change Timer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -879,7 +863,85 @@ private struct BlockDetailsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large, .medium])
+    }
+}
+
+/// A folder-browsing timer picker that mirrors the home screen's drill-down UI:
+/// folder cells to open subfolders (with a breadcrumb back out) and timer
+/// buttons to pick. Reuses ``FolderCell`` / ``TimerButton``.
+private struct TimerPickerView: View {
+    @EnvironmentObject private var store: TimecardStore
+    /// The run's current timer, highlighted so it's clear what's assigned.
+    let currentTimerID: UUID?
+    let onPick: (UUID) -> Void
+
+    @State private var browsePath: [String] = []
+
+    private var gridColumns: [GridItem] { [GridItem(.adaptive(minimum: 150), spacing: 12)] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !browsePath.isEmpty {
+                breadcrumb
+                Divider()
+            }
+            ScrollView {
+                let contents = store.contents(ofFolder: browsePath)
+                if contents.isEmpty {
+                    Text("No timers here.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                } else {
+                    LazyVGrid(columns: gridColumns, spacing: 12) {
+                        ForEach(contents.subfolders, id: \.self) { name in
+                            let childPath = browsePath + [name]
+                            FolderCell(name: name, itemCount: childItemCount(of: childPath)) {
+                                browsePath = childPath
+                            }
+                        }
+                        ForEach(contents.timers) { timer in
+                            TimerButton(
+                                timer: timer,
+                                isActive: timer.id == currentTimerID,
+                                subtitleOverride: timer.id == currentTimerID ? "Current" : "Tap to assign"
+                            ) {
+                                onPick(timer.id)
+                            }
+                        }
+                    }
+                    .padding()
+                }
+            }
+        }
+    }
+
+    private var breadcrumb: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button {
+                    if !browsePath.isEmpty { browsePath.removeLast() }
+                } label: {
+                    Label("Back", systemImage: "chevron.left").font(.subheadline.weight(.medium))
+                }
+                Divider().frame(height: 16)
+                Button("Home") { browsePath.removeAll() }.font(.subheadline)
+                ForEach(Array(browsePath.enumerated()), id: \.offset) { index, component in
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    Button(component) { browsePath = Array(browsePath.prefix(index + 1)) }
+                        .font(.subheadline)
+                        .foregroundStyle(index == browsePath.count - 1 ? Color.primary : Color.accentColor)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func childItemCount(of folder: [String]) -> Int {
+        let c = store.contents(ofFolder: folder)
+        return c.subfolders.count + c.timers.count
     }
 }
 
