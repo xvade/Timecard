@@ -20,10 +20,13 @@ struct HistoryView: View {
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Points per hour on the time axis; adjustable via pinch-to-zoom.
+    /// Points per hour on the time axis; adjustable via pinch-to-zoom. The high
+    /// maximum (≈ a 1-minute run rendered ~40pt tall) lets very short runs be
+    /// tapped and edited comfortably; the windowed, surface-free rendering keeps
+    /// it cheap even at this density.
     @State private var hourHeight: CGFloat = 56
     private let minHourHeight: CGFloat = 16
-    private let maxHourHeight: CGFloat = 220
+    private let maxHourHeight: CGFloat = 2400
     private let gutterWidth: CGFloat = 58
 
     private let calendar = Calendar.current
@@ -774,11 +777,15 @@ private struct EditingOverlay: View {
         .frame(width: width, height: 44, alignment: .topLeading)
         .contentShape(Rectangle())
         .offset(x: 0, y: atY - 22)
+        // A real drag (>4pt) resizes; a tap opens details — so even a tiny block
+        // whose body is fully covered by the handles can still be tapped through
+        // to its delete/reassign popup.
         .gesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 4)
                 .onChanged { drag(isTop: isTop, dy: $0.translation.height) }
                 .onEnded { _ in dragBase = nil; onCommit(entryID, start, end) }
         )
+        .onTapGesture { onShowDetails(entryID) }
         .accessibilityIdentifier(isTop ? "edit-handle-start" : "edit-handle-end")
     }
 

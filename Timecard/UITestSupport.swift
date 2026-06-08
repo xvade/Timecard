@@ -21,6 +21,8 @@ enum UITestSupport {
         // An unused timer with no runs — a clean, unambiguous reassign target for
         // the details-popup UI test.
         let errands = TimerDefinition(name: "Personal/Errands", color: .presets[4])
+        // A 1-minute run for the zoom-in-to-edit-tiny-runs test.
+        let quick = TimerDefinition(name: "Quick", color: .presets[3])
 
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
 
@@ -30,11 +32,13 @@ enum UITestSupport {
         let entries = [
             TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(300), stoppedAt: ago(180)),
             TimeEntry(timerID: email.id, timerName: email.name, startedAt: ago(120), stoppedAt: ago(90)),
+            // 1-minute run, alone in the gap before the active run.
+            TimeEntry(timerID: quick.id, timerName: quick.name, startedAt: ago(75), stoppedAt: ago(74)),
         ]
         let active = ActiveRun(timerID: reading.id, timerName: reading.name, startedAt: ago(20))
 
         return TimecardData(
-            timers: [focus, email, reading, errands],
+            timers: [focus, email, reading, errands, quick],
             entries: entries,
             activeRun: active
         )

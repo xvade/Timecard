@@ -23,7 +23,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   and scrolling up loads earlier days. **Pinch to zoom** the hour density: the
   timeline re-lays out live and stays centered on the point under your fingers
   (backed by a `UIScrollView` so the scroll offset is driven directly each
-  frame), and as runs grow they reveal their name / shrink it away.
+  frame), and as runs grow they reveal their name / shrink it away. You can zoom
+  in far enough to comfortably select and edit even ~1-minute runs.
 - **Edit a run** — tap a recorded block to enter edit mode: everything else dims,
   and you drag the start/end handles (with live time labels) to correct the run's
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's

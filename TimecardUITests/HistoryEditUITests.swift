@@ -101,6 +101,33 @@ final class HistoryEditUITests: XCTestCase {
                        "the run no longer belongs to the old timer")
     }
 
+    /// Zooming in far enough makes a 1-minute run a comfortable target to select
+    /// and delete (it's far too short to interact with at the default density).
+    func testZoomInToSelectAndDeleteTinyRun() throws {
+        let app = launchedApp()
+        let quick = app.descendants(matching: .any)["event-Quick"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 10), "the 1-minute run should exist")
+
+        // Zoom way in, centered on the tiny run, until it's tall enough to tap.
+        for _ in 0..<3 { quick.pinch(withScale: 5, velocity: 4) }
+        add(screenshot(app, name: "zoomed-tiny-run"))
+        XCTAssertGreaterThan(quick.frame.height, 24, "after zooming, the 1-min run should be a real target")
+
+        quick.tap()                                              // select -> edit mode
+        let editingBlock = app.descendants(matching: .any)["editing-block"]
+        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3))
+
+        // The block is short enough that the handles cover it; tapping through
+        // still opens the details popup.
+        editingBlock.tap()
+        let deleteButton = app.descendants(matching: .any)["delete-entry"]
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "details popup should be reachable on a tiny block")
+        deleteButton.tap()
+
+        XCTAssertFalse(app.descendants(matching: .any)["event-Quick"].waitForExistence(timeout: 3),
+                       "the 1-minute run should be deleted")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
