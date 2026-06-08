@@ -111,13 +111,40 @@ final class TimecardStoreTests: XCTestCase {
     func testStopTimerRecordsRunAndGoesIdle() {
         let work = store.addTimer(name: "Work")
         store.startTimer(work.id)
-        advance(by: 45)
+        advance(by: 90)
         store.stopTimer()
 
         XCTAssertNil(store.activeRun)
         XCTAssertFalse(store.isRunning)
         XCTAssertEqual(store.entries.count, 1)
-        XCTAssertEqual(store.entries[0].duration, 45)
+        XCTAssertEqual(store.entries[0].duration, 90)
+    }
+
+    func testStoppingSubMinuteRunDiscardsIt() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 59)              // accidental tap, under a minute
+        store.stopTimer()
+        XCTAssertNil(store.activeRun)
+        XCTAssertTrue(store.entries.isEmpty, "runs under a minute are dropped as mistakes")
+    }
+
+    func testExactlyOneMinuteRunIsKept() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 60)
+        store.stopTimer()
+        XCTAssertEqual(store.entries.count, 1, "a full minute is kept (only shorter is dropped)")
+    }
+
+    func testSwitchingAwayFromSubMinuteRunDiscardsIt() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id)
+        advance(by: 20)              // quickly tapped the wrong timer
+        store.startTimer(email.id)
+        XCTAssertTrue(store.entries.isEmpty, "the mistaken sub-minute run isn't recorded")
+        XCTAssertEqual(store.activeRun?.timerID, email.id)
     }
 
     func testStopWhenIdleIsNoOp() {
@@ -127,13 +154,14 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(storage.saveCount, before, "no state change, no save")
     }
 
-    func testStopBeforeStartNeverProducesNegativeDuration() {
+    func testStopBeforeStartProducesNoEntry() {
         let work = store.addTimer(name: "Work")
         store.startTimer(work.id)
-        // Simulate a backwards clock change: stop "earlier" than start.
+        // Simulate a backwards clock change: stop "earlier" than start. The run
+        // clamps to zero length and so is dropped (never a negative entry).
         store.stopTimer(at: epoch.addingTimeInterval(-30))
-        XCTAssertEqual(store.entries.count, 1)
-        XCTAssertEqual(store.entries[0].duration, 0, "clamped to zero, not negative")
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertNil(store.activeRun)
     }
 
     // MARK: Removing
@@ -141,19 +169,19 @@ final class TimecardStoreTests: XCTestCase {
     func testRemoveRunningTimerRecordsItsRunThenRemoves() {
         let work = store.addTimer(name: "Work")
         store.startTimer(work.id)
-        advance(by: 30)
+        advance(by: 120)
         store.removeTimer(work.id)
 
         XCTAssertTrue(store.timers.isEmpty)
         XCTAssertNil(store.activeRun, "removed running timer is stopped")
         XCTAssertEqual(store.entries.count, 1, "its run is preserved in history")
-        XCTAssertEqual(store.entries[0].duration, 30)
+        XCTAssertEqual(store.entries[0].duration, 120)
     }
 
     func testRemoveIdleTimerKeepsHistory() {
         let work = store.addTimer(name: "Work")
         store.startTimer(work.id)
-        advance(by: 10)
+        advance(by: 90)
         store.stopTimer()
         store.removeTimer(work.id)
 

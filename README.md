@@ -13,7 +13,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   timer that's already running **restarts** it (records the current run and
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
-  run and leaves the app idle.
+  run and leaves the app idle. A run that finishes under a minute is treated as
+  an accidental tap and dropped rather than recorded.
 - **History** — swipe left from Home for a Calendar-style timeline of past runs
   (swipe right to return). Each day is a full 24-hour grid; runs are colored
   blocks sized to their real duration so they tile without overlapping (only one

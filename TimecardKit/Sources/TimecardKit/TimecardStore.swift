@@ -125,14 +125,21 @@ public final class TimecardStore: ObservableObject {
         persist()
     }
 
+    /// Runs shorter than this when they finish are treated as accidental taps and
+    /// discarded rather than recorded.
+    public static let minimumRecordedDuration: TimeInterval = 60
+
     /// Moves the active run into `entries` as a completed entry and clears it.
-    /// No-op when idle. Caller is responsible for persisting.
+    /// A run under ``minimumRecordedDuration`` (e.g. a fat-fingered double tap) is
+    /// dropped instead of recorded. No-op when idle. Caller persists.
     private func recordActiveRun(stoppedAt date: Date) {
         guard let run = data.activeRun else { return }
         // Guard against a stop time before the start (e.g. clock change): never
         // record a negative-length entry.
         let stop = max(date, run.startedAt)
-        data.entries.append(run.makeEntry(stoppedAt: stop))
+        if stop.timeIntervalSince(run.startedAt) >= Self.minimumRecordedDuration {
+            data.entries.append(run.makeEntry(stoppedAt: stop))
+        }
         data.activeRun = nil
     }
 
