@@ -128,6 +128,43 @@ final class HistoryEditUITests: XCTestCase {
                        "the 1-minute run should be deleted")
     }
 
+    /// Tapping a bounded blank gap creates a run filling it and opens it for
+    /// editing, without disturbing the existing runs.
+    func testTapGapCreatesAndEditsBlock() throws {
+        let app = launchedApp()
+        let focus = app.descendants(matching: .any)["event-Focus"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        let f = focus.frame
+
+        // Tap just below Focus — the blank gap before the next run ("Email").
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: f.midX, dy: f.maxY + 20))
+            .tap()
+
+        let editingBlock = app.descendants(matching: .any)["editing-block"]
+        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3),
+                      "tapping a gap should create a block and enter edit mode")
+        add(screenshot(app, name: "gap-filled"))
+        // The new block is being edited; the existing Focus run is untouched.
+        XCTAssertTrue(app.descendants(matching: .any)["event-Focus"].exists,
+                      "the gap-fill is a new run, not the tapped neighbor")
+    }
+
+    /// Tapping the future (below the running timer / "now") does nothing.
+    func testTapFutureDoesNothing() throws {
+        let app = launchedApp()
+        let reading = app.descendants(matching: .any)["event-Reading"]   // the active run, ends at "now"
+        XCTAssertTrue(reading.waitForExistence(timeout: 10))
+        let r = reading.frame
+
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: r.midX, dy: r.maxY + 40))
+            .tap()
+
+        XCTAssertFalse(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 2),
+                       "the future is not fillable")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

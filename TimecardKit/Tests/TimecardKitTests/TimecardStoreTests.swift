@@ -293,6 +293,68 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(store.entries[0].timerID, errand.id)
     }
 
+    // MARK: Gap fill
+
+    /// Two completed runs with a gap, plus a configurable now.
+    private func makeGappyStore(now: TimeInterval = 3600) -> (work: UUID, email: UUID, now: Date) {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(email.id, at: epoch.addingTimeInterval(1200)); store.stopTimer(at: epoch.addingTimeInterval(1800))
+        return (work.id, email.id, epoch.addingTimeInterval(now))
+    }
+
+    func testGapFillBetweenRunsUsesPreviousTimer() {
+        let s = makeGappyStore()
+        let gap = store.gapFill(at: epoch.addingTimeInterval(900), now: s.now)
+        XCTAssertEqual(gap?.start, epoch.addingTimeInterval(600), "gap starts at the previous run's end")
+        XCTAssertEqual(gap?.end, epoch.addingTimeInterval(1200), "gap ends at the next run's start")
+        XCTAssertEqual(gap?.timerID, s.work, "new run inherits the previous run's timer")
+    }
+
+    func testGapFillBeforeFirstRunIsNil() {  // open-ended past
+        _ = makeGappyStore()
+        XCTAssertNil(store.gapFill(at: epoch.addingTimeInterval(-100), now: epoch.addingTimeInterval(3600)))
+    }
+
+    func testGapFillInFutureIsNil() {
+        let s = makeGappyStore(now: 1900)
+        XCTAssertNil(store.gapFill(at: epoch.addingTimeInterval(2400), now: s.now))
+    }
+
+    func testGapFillInsideRunIsNil() {
+        let s = makeGappyStore()
+        XCTAssertNil(store.gapFill(at: epoch.addingTimeInterval(300), now: s.now), "300s is inside the Work run")
+    }
+
+    func testGapFillBeforeActiveRunBoundedByItsStart() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(email.id, at: epoch.addingTimeInterval(1200))   // active, still running
+        let gap = store.gapFill(at: epoch.addingTimeInterval(900), now: epoch.addingTimeInterval(1500))
+        XCTAssertEqual(gap?.end, epoch.addingTimeInterval(1200), "gap is bounded by the active run's start")
+    }
+
+    func testCreateGapFillEntryAppendsAndReturnsID() {
+        let s = makeGappyStore()
+        let before = store.entries.count
+        let id = store.createGapFillEntry(at: epoch.addingTimeInterval(900), now: s.now)
+        XCTAssertNotNil(id)
+        XCTAssertEqual(store.entries.count, before + 1)
+        let created = store.entries.first { $0.id == id }
+        XCTAssertEqual(created?.startedAt, epoch.addingTimeInterval(600))
+        XCTAssertEqual(created?.stoppedAt, epoch.addingTimeInterval(1200))
+        XCTAssertEqual(created?.timerID, s.work)
+    }
+
+    func testCreateGapFillEntryInFutureReturnsNilAndAddsNothing() {
+        let s = makeGappyStore(now: 1900)
+        let before = store.entries.count
+        XCTAssertNil(store.createGapFillEntry(at: epoch.addingTimeInterval(2400), now: s.now))
+        XCTAssertEqual(store.entries.count, before)
+    }
+
     func testNeighborBoundsReturnsAdjacentEdges() {
         // Three sequential runs of one timer: A, B, C with gaps.
         let work = store.addTimer(name: "Work")

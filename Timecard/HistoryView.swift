@@ -97,7 +97,14 @@ struct HistoryView: View {
                 onCommitEdit: { id, start, stop in
                     store.updateEntry(id, startedAt: start, stoppedAt: stop)
                 },
-                onEditDetails: { detailsEntry = EntryRef(id: $0) }
+                onEditDetails: { detailsEntry = EntryRef(id: $0) },
+                onTapEmpty: { time in
+                    // Fill a bounded blank gap with a new run and edit it. No-op
+                    // for the open-ended past or the future (store returns nil).
+                    if let id = store.createGapFillEntry(at: time, now: now) {
+                        editingEntryID = id
+                    }
+                }
             )
         }
         .overlay {
@@ -197,6 +204,7 @@ private struct TimelineScrollView: UIViewRepresentable {
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
     let onEditDetails: (UUID) -> Void
+    let onTapEmpty: (Date) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -295,7 +303,8 @@ private struct TimelineScrollView: UIViewRepresentable {
                     onSelectEntry: parent.onSelectEntry,
                     onDismissEdit: parent.onDismissEdit,
                     onCommitEdit: parent.onCommitEdit,
-                    onEditDetails: parent.onEditDetails
+                    onEditDetails: parent.onEditDetails,
+                    onTapEmpty: parent.onTapEmpty
                 )
             )
             let size = CGSize(width: width, height: contentHeight)
@@ -439,6 +448,7 @@ private struct TimelineContent: View {
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
     let onEditDetails: (UUID) -> Void
+    let onTapEmpty: (Date) -> Void
 
     private var dayHeight: CGFloat { 24 * hourHeight }
     private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
@@ -465,7 +475,8 @@ private struct TimelineContent: View {
                     ),
                     editingEntryID: editingEntryID,
                     colorFor: color(for:),
-                    onSelectEntry: onSelectEntry
+                    onSelectEntry: onSelectEntry,
+                    onTapEmpty: onTapEmpty
                 )
                 .frame(width: width, height: dayHeight, alignment: .topLeading)
                 .offset(y: CGFloat(index) * dayHeight)
@@ -526,6 +537,8 @@ private struct DayColumn: View {
     let editingEntryID: UUID?
     let colorFor: (DayEvent) -> Color
     let onSelectEntry: (UUID) -> Void
+    /// Tapping blank grid passes the tapped time up (to fill the gap).
+    let onTapEmpty: (Date) -> Void
 
     private var blockWidth: CGFloat { max(0, width - gutterWidth - 8) }
     private var nowY: CGFloat { CGFloat(now.timeIntervalSince(day) / 3600) * hourHeight }
@@ -566,6 +579,12 @@ private struct DayColumn: View {
             }
         }
         .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
+        .contentShape(Rectangle())
+        // Tapping blank grid reports the tapped time; runs (children, on top)
+        // capture their own taps first, so this only fires in empty space.
+        .onTapGesture(coordinateSpace: .local) { location in
+            onTapEmpty(day.addingTimeInterval(Double(location.y / hourHeight) * 3600))
+        }
     }
 }
 

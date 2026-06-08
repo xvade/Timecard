@@ -321,6 +321,63 @@ public final class TimecardStore: ObservableObject {
         return (lower, upper)
     }
 
+    // MARK: Filling gaps
+
+    /// A blank span on the timeline that a new run can fill, plus the timer to
+    /// assign it to (the run immediately before the gap).
+    public struct GapFill: Equatable {
+        public let start: Date
+        public let end: Date
+        public let timerID: UUID
+        public let timerName: String
+    }
+
+    /// If `time` falls in a *bounded* blank gap, returns the gap to fill and a
+    /// suggested timer (the previous run's). A gap is fillable only when it has a
+    /// run on the earlier side (so it isn't the open-ended past) and a run / the
+    /// active run / `now` on the later side, and `time` is not in the future or
+    /// inside an existing run. Otherwise returns `nil`.
+    public func gapFill(at time: Date, now: Date = Date()) -> GapFill? {
+        guard time < now else { return nil }                                  // future
+        if data.entries.contains(where: { $0.startedAt <= time && time < $0.stoppedAt }) { return nil } // inside a run
+        if let run = data.activeRun, run.startedAt <= time { return nil }     // inside the active run
+
+        // Earlier bound: the run that ends nearest before `time`. None ⇒ the
+        // open-ended past, which isn't fillable.
+        guard let prev = data.entries
+            .filter({ $0.stoppedAt <= time })
+            .max(by: { $0.stoppedAt < $1.stoppedAt }) else { return nil }
+        let lo = prev.stoppedAt
+
+        // Later bound: the nearest run starting at/after `time`, else the active
+        // run, else `now`.
+        var hi = now
+        if let nextStart = data.entries.filter({ $0.startedAt >= time }).map({ $0.startedAt }).min() {
+            hi = min(hi, nextStart)
+        }
+        if let run = data.activeRun, run.startedAt >= time { hi = min(hi, run.startedAt) }
+
+        guard hi > lo else { return nil }
+        return GapFill(start: lo, end: hi, timerID: prev.timerID, timerName: prev.timerName)
+    }
+
+    /// Creates a run filling the bounded blank gap at `time` (see
+    /// ``gapFill(at:now:)``), assigned to the previous run's timer, and returns
+    /// its id so the caller can open it for editing — or `nil` if `time` isn't in
+    /// a fillable gap.
+    @discardableResult
+    public func createGapFillEntry(at time: Date, now: Date = Date()) -> UUID? {
+        guard let gap = gapFill(at: time, now: now) else { return nil }
+        let entry = TimeEntry(
+            timerID: gap.timerID, timerName: gap.timerName,
+            startedAt: gap.start, stoppedAt: gap.end
+        )
+        data.entries.append(entry)
+        persist()
+        runBackup()
+        return entry.id
+    }
+
     // MARK: Export
 
     /// CSV text for all completed runs, ready to share. See ``CSVExporter``.

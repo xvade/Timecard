@@ -32,6 +32,10 @@ timer to switch to it, and export your history as CSV to your laptop.
   edge, as if the timer had been switched at that moment. Tap the block again for
   a details popup to **delete** it or **change its timer** (by browsing the same
   folder UI as the home screen). Tap the dimmed area to finish.
+- **Add a run by tapping a gap** — tapping blank space between two runs creates a
+  run filling that gap (assigned to the previous run's timer) and drops you into
+  edit mode to adjust it. Tapping the open-ended past (before the first run) or
+  the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
   while the running-timer header and Stop button stay pinned. Folders are
