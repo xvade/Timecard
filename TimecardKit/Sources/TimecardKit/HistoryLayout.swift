@@ -33,6 +33,36 @@ public struct DayEvent: Identifiable, Equatable {
     public var duration: TimeInterval { end.timeIntervalSince(start) }
 }
 
+/// One whole timer run positioned on the continuous, multi-day timeline — *not*
+/// split at midnight. The history screen draws each as a single block, so a run
+/// that spans a day boundary stays one block, with the boundary shown as a line
+/// drawn across it (see ``dayBoundaries``). Contrast with ``DayEvent``, which
+/// clips a run into one piece per day.
+public struct TimelineRun: Identifiable, Equatable {
+    /// Unique within a rendered timeline (the source run's id).
+    public let id: String
+    /// The completed ``TimeEntry`` this came from, or `nil` for the live
+    /// in-progress run (which isn't a recorded entry yet).
+    public let entryID: UUID?
+    /// The timer this run belongs to (stable across renames); used for color.
+    public let timerID: UUID
+    /// The timer's full path/name as recorded for this run.
+    public let timerName: String
+    /// The run's true start (clamped up to `notBefore` if one was given), not
+    /// clipped to any day.
+    public let start: Date
+    /// The run's true end (the active run ends at `now`), not clipped to any day.
+    public let end: Date
+    /// This block is the currently-running timer (its end is "now").
+    public let isInProgress: Bool
+    /// Local midnights strictly inside `(start, end)` — where a day-boundary line
+    /// should cross this block — ascending.
+    public let dayBoundaries: [Date]
+
+    /// Length of the whole run in seconds.
+    public var duration: TimeInterval { end.timeIntervalSince(start) }
+}
+
 /// Pure functions that arrange runs onto day timelines. Kept in the kit (no UI)
 /// so the clipping/midnight rules are unit-tested independently of the views.
 public enum HistoryLayout {
@@ -80,5 +110,69 @@ public enum HistoryLayout {
             ))
         }
         return result.sorted { $0.start < $1.start }
+    }
+
+    /// Whole runs placed on the continuous timeline: completed `entries` plus an
+    /// optional in-progress `activeRun` (which ends at `now`). Unlike
+    /// ``events(from:activeRun:now:onDayStarting:calendar:)`` nothing is split at
+    /// midnight, so a run that crosses a day boundary is one ``TimelineRun`` that
+    /// carries the boundaries it crosses (for drawing a line across the block).
+    ///
+    /// `notBefore` (the top of the loaded range) drops runs that end at/before it
+    /// and clamps a run that began earlier up to it, so positions stay within the
+    /// rendered content. Results are sorted by start time.
+    public static func timelineRuns(
+        from entries: [TimeEntry],
+        activeRun: ActiveRun? = nil,
+        now: Date = Date(),
+        notBefore: Date? = nil,
+        calendar: Calendar = .current
+    ) -> [TimelineRun] {
+        struct Run { let id: String; let entryID: UUID?; let timerID: UUID; let name: String; let start: Date; let stop: Date; let inProgress: Bool }
+        var runs = entries.map {
+            Run(id: $0.id.uuidString, entryID: $0.id, timerID: $0.timerID, name: $0.timerName,
+                start: $0.startedAt, stop: $0.stoppedAt, inProgress: false)
+        }
+        if let run = activeRun, now > run.startedAt {
+            runs.append(Run(id: "active-\(run.timerID.uuidString)", entryID: nil, timerID: run.timerID,
+                            name: run.timerName, start: run.startedAt, stop: now, inProgress: true))
+        }
+
+        var result: [TimelineRun] = []
+        for run in runs {
+            let start = notBefore.map { max(run.start, $0) } ?? run.start
+            guard run.stop > start else { continue }
+            result.append(TimelineRun(
+                id: run.id,
+                entryID: run.entryID,
+                timerID: run.timerID,
+                timerName: run.name,
+                start: start,
+                end: run.stop,
+                isInProgress: run.inProgress,
+                dayBoundaries: dayBoundaries(from: start, to: run.stop, calendar: calendar)
+            ))
+        }
+        return result.sorted { $0.start < $1.start }
+    }
+
+    /// Local midnights strictly between `start` and `end` (both exclusive) — the
+    /// day boundaries that fall *inside* a run. A run wholly within one day yields
+    /// `[]`; a run ending exactly at midnight does not include that midnight.
+    static func dayBoundaries(from start: Date, to end: Date, calendar: Calendar) -> [Date] {
+        guard end > start else { return [] }
+        var result: [Date] = []
+        var midnight = calendar.startOfDay(for: start)
+        // Step to the first midnight strictly after `start`.
+        if midnight <= start {
+            guard let next = calendar.date(byAdding: .day, value: 1, to: midnight) else { return result }
+            midnight = next
+        }
+        while midnight < end {
+            result.append(midnight)
+            guard let next = calendar.date(byAdding: .day, value: 1, to: midnight) else { break }
+            midnight = next
+        }
+        return result
     }
 }

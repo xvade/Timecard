@@ -97,3 +97,82 @@ final class HistoryLayoutTests: XCTestCase {
         XCTAssertTrue(nextDay.isEmpty)
     }
 }
+
+/// The continuous (un-split) timeline layout used to render a midnight-spanning
+/// run as a single block.
+final class TimelineRunsTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        return c
+    }()
+
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d))!
+    }
+    private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+    private func entry(_ name: String, from: Date, to: Date) -> TimeEntry {
+        TimeEntry(timerID: UUID(), timerName: name, startedAt: from, stoppedAt: to)
+    }
+
+    func testRunWithinDayHasNoBoundaries() {
+        let e = entry("Work", from: at(2026, 6, 6, 9), to: at(2026, 6, 6, 10, 30))
+        let runs = HistoryLayout.timelineRuns(from: [e], calendar: calendar)
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(runs[0].duration, 90 * 60)
+        XCTAssertTrue(runs[0].dayBoundaries.isEmpty)
+    }
+
+    func testMidnightSpanningRunIsOneRunWithOneBoundary() {
+        // 23:30 on the 6th to 00:30 on the 7th — one block, total duration 1h.
+        let e = entry("Night", from: at(2026, 6, 6, 23, 30), to: at(2026, 6, 7, 0, 30))
+        let runs = HistoryLayout.timelineRuns(from: [e], calendar: calendar)
+        XCTAssertEqual(runs.count, 1, "a midnight-spanning run stays a single block")
+        XCTAssertEqual(runs[0].start, at(2026, 6, 6, 23, 30))
+        XCTAssertEqual(runs[0].end, at(2026, 6, 7, 0, 30))
+        XCTAssertEqual(runs[0].duration, 60 * 60)
+        XCTAssertEqual(runs[0].dayBoundaries, [day(2026, 6, 7)])
+    }
+
+    func testMultiDayRunCrossesEveryMidnight() {
+        // Spans three midnights (6th 12:00 → 9th 12:00).
+        let e = entry("Marathon", from: at(2026, 6, 6, 12), to: at(2026, 6, 9, 12))
+        let runs = HistoryLayout.timelineRuns(from: [e], calendar: calendar)
+        XCTAssertEqual(runs[0].dayBoundaries, [day(2026, 6, 7), day(2026, 6, 8), day(2026, 6, 9)])
+    }
+
+    func testBoundaryAtExactEndIsExcluded() {
+        // Ending exactly at midnight: that midnight is the edge, not a crossing.
+        let e = entry("Edge", from: at(2026, 6, 6, 23), to: day(2026, 6, 7))
+        let runs = HistoryLayout.timelineRuns(from: [e], calendar: calendar)
+        XCTAssertTrue(runs[0].dayBoundaries.isEmpty)
+    }
+
+    func testActiveRunSpanningMidnightIsOneInProgressRun() {
+        let run = ActiveRun(timerID: UUID(), timerName: "Overnight", startedAt: at(2026, 6, 6, 23))
+        let now = at(2026, 6, 7, 1)
+        let runs = HistoryLayout.timelineRuns(from: [], activeRun: run, now: now, calendar: calendar)
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertTrue(runs[0].isInProgress)
+        XCTAssertEqual(runs[0].end, now)
+        XCTAssertEqual(runs[0].dayBoundaries, [day(2026, 6, 7)])
+    }
+
+    func testNotBeforeClampsStartAndDropsOlderRuns() {
+        let spanning = entry("Spanning", from: at(2026, 6, 5, 22), to: at(2026, 6, 6, 2))
+        let old = entry("Old", from: at(2026, 6, 4, 9), to: at(2026, 6, 4, 10))
+        let runs = HistoryLayout.timelineRuns(from: [old, spanning], notBefore: day(2026, 6, 6), calendar: calendar)
+        XCTAssertEqual(runs.count, 1, "a run entirely before the cutoff is dropped")
+        XCTAssertEqual(runs[0].start, day(2026, 6, 6), "a run starting earlier is clamped to the cutoff")
+        XCTAssertTrue(runs[0].dayBoundaries.isEmpty, "no boundary remains once clamped past midnight")
+    }
+
+    func testRunsSortedByStart() {
+        let later = entry("B", from: at(2026, 6, 6, 14), to: at(2026, 6, 6, 15))
+        let earlier = entry("A", from: at(2026, 6, 6, 8), to: at(2026, 6, 6, 9))
+        let runs = HistoryLayout.timelineRuns(from: [later, earlier], calendar: calendar)
+        XCTAssertEqual(runs.map(\.timerName), ["A", "B"])
+    }
+}

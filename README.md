@@ -20,7 +20,10 @@ timer to switch to it, and export your history as CSV to your laptop.
   blocks sized to their real duration so they tile without overlapping (only one
   timer runs at a time), each labeled with the timer's name when it's tall
   enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
-  upper-right corner whenever that name is — and the in-progress run shows live. It opens scrolled to "now." A
+  upper-right corner whenever that name is — and the in-progress run shows live.
+  A run that crosses midnight stays a **single block**, with the day boundary
+  drawn as a line through it (not split into one block per day). It opens
+  scrolled to "now." A
   header bar always shows the day at the top, day boundaries are marked inline,
   and scrolling up loads earlier days. **Pinch to zoom** the hour density: the
   timeline re-lays out live and stays centered on the point under your fingers
@@ -93,7 +96,7 @@ Timecard/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
     │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
-    │   ├── HistoryLayout.swift#   Clips runs onto per-day timelines (DayEvent)
+    │   ├── HistoryLayout.swift#   Arranges runs on the timeline (per-day DayEvent + whole-run TimelineRun)
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)

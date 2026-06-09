@@ -23,13 +23,19 @@ enum UITestSupport {
         let errands = TimerDefinition(name: "Personal/Errands", color: .presets[4])
         // A 1-minute run for the zoom-in-to-edit-tiny-runs test.
         let quick = TimerDefinition(name: "Quick", color: .presets[3])
+        // A run that straddles today's midnight, for the single-block test.
+        let overnight = TimerDefinition(name: "Overnight", color: .presets[1])
 
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        let midnight = Calendar.current.startOfDay(for: now)
 
         // "Focus" (the block the tests drag) runs 5h–3h ago, then a 1-hour gap
         // before "Email" — so the end handle has room to drag but clamps at
         // Email's start (the neighbor-bound test relies on this).
         let entries = [
+            // 23:30 yesterday → 00:30 today: crosses one day boundary.
+            TimeEntry(timerID: overnight.id, timerName: overnight.name,
+                      startedAt: midnight.addingTimeInterval(-1800), stoppedAt: midnight.addingTimeInterval(1800)),
             TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(300), stoppedAt: ago(180)),
             TimeEntry(timerID: email.id, timerName: email.name, startedAt: ago(120), stoppedAt: ago(90)),
             // 1-minute run, alone in the gap before the active run.
@@ -38,7 +44,7 @@ enum UITestSupport {
         let active = ActiveRun(timerID: reading.id, timerName: reading.name, startedAt: ago(20))
 
         return TimecardData(
-            timers: [focus, email, reading, errands, quick],
+            timers: [focus, email, reading, errands, quick, overnight],
             entries: entries,
             activeRun: active
         )

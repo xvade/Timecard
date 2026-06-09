@@ -23,6 +23,7 @@
 		BB0000000000000000000012 /* HistoryZoomUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* HistoryZoomUITests.swift */; };
 		BB0000000000000000000014 /* HistoryEditUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* HistoryEditUITests.swift */; };
 		BB0000000000000000000016 /* EditTimersUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* EditTimersUITests.swift */; };
+		BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* HistoryMidnightUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -53,6 +54,7 @@
 		BB0000000000000000000011 /* HistoryZoomUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryZoomUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000013 /* HistoryEditUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryEditUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000015 /* EditTimersUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditTimersUITests.swift; sourceTree = "<group>"; };
+		BB0000000000000000000017 /* HistoryMidnightUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMidnightUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +119,7 @@
 				BB0000000000000000000011 /* HistoryZoomUITests.swift */,
 				BB0000000000000000000013 /* HistoryEditUITests.swift */,
 				BB0000000000000000000015 /* EditTimersUITests.swift */,
+				BB0000000000000000000017 /* HistoryMidnightUITests.swift */,
 			);
 			path = TimecardUITests;
 			sourceTree = "<group>";
@@ -239,6 +242,7 @@
 				BB0000000000000000000012 /* HistoryZoomUITests.swift in Sources */,
 				BB0000000000000000000014 /* HistoryEditUITests.swift in Sources */,
 				BB0000000000000000000016 /* EditTimersUITests.swift in Sources */,
+				BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

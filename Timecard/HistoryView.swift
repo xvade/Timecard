@@ -460,6 +460,8 @@ private struct TimelineContent: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.frame(width: width, height: totalHeight)
+            // Day grid (hour rows, the day-boundary line, the "now" line). Only
+            // the windowed days are built, so the tree stays small at any zoom.
             ForEach(visibleRange, id: \.self) { index in
                 let day = days[index]
                 DayColumn(
@@ -469,17 +471,37 @@ private struct TimelineContent: View {
                     gutterWidth: gutterWidth,
                     width: width,
                     now: now,
-                    events: HistoryLayout.events(
-                        from: store.entries, activeRun: store.activeRun, now: now,
-                        onDayStarting: day, calendar: calendar
-                    ),
-                    editingEntryID: editingEntryID,
-                    colorFor: color(for:),
-                    onSelectEntry: onSelectEntry,
                     onTapEmpty: onTapEmpty
                 )
                 .frame(width: width, height: dayHeight, alignment: .topLeading)
                 .offset(y: CGFloat(index) * dayHeight)
+            }
+
+            // Runs as whole blocks on the continuous timeline: a run that crosses
+            // midnight is a single block (drawn above the grid), and it re-marks
+            // the day-boundary line across itself so the boundary reads through.
+            // Windowed by vertical span so off-screen (and very tall multi-day)
+            // runs cost nothing.
+            ForEach(timelineRuns) { run in
+                if run.entryID == nil || run.entryID != editingEntryID {
+                    let top = y(for: run.start)
+                    let height = max(2, CGFloat(run.duration / 3600) * hourHeight)
+                    if intersectsVisible(top: top, height: height) {
+                        EventBlock(
+                            timerName: run.timerName,
+                            duration: run.duration,
+                            isInProgress: run.isInProgress,
+                            color: color(forTimerID: run.timerID),
+                            width: blockWidth,
+                            height: height,
+                            boundaryOffsets: run.dayBoundaries.map {
+                                CGFloat($0.timeIntervalSince(run.start) / 3600) * hourHeight
+                            },
+                            onTap: run.entryID.map { id in { onSelectEntry(id) } }
+                        )
+                        .offset(x: gutterWidth, y: top)
+                    }
+                }
             }
 
             // Edit mode: dim everything and draw the selected run bright, with
@@ -510,7 +532,30 @@ private struct TimelineContent: View {
         .frame(width: width, height: totalHeight, alignment: .topLeading)
     }
 
-    private func color(for event: DayEvent) -> Color { color(forTimerID: event.timerID) }
+    private var blockWidth: CGFloat { max(0, width - gutterWidth - 8) }
+
+    /// Whole runs placed on the continuous timeline (so a midnight-spanning run
+    /// is one block), clamped to the loaded range's top.
+    private var timelineRuns: [TimelineRun] {
+        HistoryLayout.timelineRuns(
+            from: store.entries, activeRun: store.activeRun, now: now,
+            notBefore: earliestDay, calendar: calendar
+        )
+    }
+
+    /// Absolute Y (content coordinates) of `date` on the continuous timeline.
+    private func y(for date: Date) -> CGFloat {
+        CGFloat(date.timeIntervalSince(earliestDay) / 3600) * hourHeight
+    }
+
+    /// Whether a block spanning `[top, top + height]` overlaps the windowed day
+    /// range, so off-screen runs (including very tall multi-day ones) are skipped.
+    private func intersectsVisible(top: CGFloat, height: CGFloat) -> Bool {
+        guard !visibleRange.isEmpty else { return false }
+        let visibleTop = CGFloat(visibleRange.lowerBound) * dayHeight
+        let visibleBottom = CGFloat(visibleRange.upperBound) * dayHeight
+        return top < visibleBottom && (top + height) > visibleTop
+    }
 
     private func color(forTimerID timerID: UUID) -> Color {
         if let timer = store.timers.first(where: { $0.id == timerID }) {
@@ -522,10 +567,11 @@ private struct TimelineContent: View {
 
 // MARK: - One day
 
-/// A single day's 24-hour column: a stack of lightweight hour rows (a hairline +
+/// A single day's 24-hour grid: a stack of lightweight hour rows (a hairline +
 /// hour label each — no large drawing surface, so it's crash-proof at any zoom),
-/// a stronger day-boundary line, the red "now" line on today, and the day's runs
-/// as ``EventBlock`` views.
+/// a stronger day-boundary line at the top, and the red "now" line on today. The
+/// runs themselves are drawn above this by ``TimelineContent`` so they can span
+/// day boundaries as single blocks.
 private struct DayColumn: View {
     let day: Date
     let isToday: Bool
@@ -533,10 +579,6 @@ private struct DayColumn: View {
     let gutterWidth: CGFloat
     let width: CGFloat
     let now: Date
-    let events: [DayEvent]
-    let editingEntryID: UUID?
-    let colorFor: (DayEvent) -> Color
-    let onSelectEntry: (UUID) -> Void
     /// Tapping blank grid passes the tapped time up (to fill the gap).
     let onTapEmpty: (Date) -> Void
 
@@ -562,26 +604,12 @@ private struct DayColumn: View {
                     .frame(width: 8, height: 8)
                     .offset(x: gutterWidth - 4, y: nowY - 4)
             }
-
-            // The block being edited is hidden here; the editing overlay draws it
-            // bright on top so dragging it doesn't reveal a dimmed ghost.
-            ForEach(events) { event in
-                if event.entryID == nil || event.entryID != editingEntryID {
-                    EventBlock(
-                        event: event,
-                        color: colorFor(event),
-                        width: blockWidth,
-                        height: max(2, CGFloat(event.duration / 3600) * hourHeight),
-                        onTap: event.entryID.map { id in { onSelectEntry(id) } }
-                    )
-                    .offset(x: gutterWidth, y: CGFloat(event.start.timeIntervalSince(day) / 3600) * hourHeight)
-                }
-            }
         }
         .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
         .contentShape(Rectangle())
-        // Tapping blank grid reports the tapped time; runs (children, on top)
-        // capture their own taps first, so this only fires in empty space.
+        // Tapping blank grid reports the tapped time; run blocks (drawn above this
+        // in TimelineContent) capture their own taps first, so this only fires in
+        // empty space.
         .onTapGesture(coordinateSpace: .local) { location in
             onTapEmpty(day.addingTimeInterval(Double(location.y / hourHeight) * 3600))
         }
@@ -625,14 +653,22 @@ private struct HourRow: View {
 
 // MARK: - Event block
 
-/// A single run drawn on the timeline, sized to its exact duration so adjacent
-/// runs tile without overlapping. Shows the timer's leaf name only when the block
-/// is tall enough for one line, so short runs render as a clean colored sliver.
+/// A single whole run drawn on the continuous timeline, sized to its exact
+/// duration so adjacent runs tile without overlapping. It may span one or more
+/// day boundaries; each is drawn as a hairline across the block (in the legible
+/// text color) so a midnight-spanning run stays one block with the boundary
+/// shown through it. Shows the timer's leaf name + total duration only when the
+/// block is tall enough for one line, so short runs render as a clean sliver.
 private struct EventBlock: View {
-    let event: DayEvent
+    let timerName: String
+    /// The whole run's duration (not clipped to a day).
+    let duration: TimeInterval
+    let isInProgress: Bool
     let color: Color
     let width: CGFloat
     let height: CGFloat
+    /// Y offsets, from the block's top, of the day boundaries crossing this run.
+    var boundaryOffsets: [CGFloat] = []
     /// Tapping enters edit mode for this run; `nil` for the (non-editable) live
     /// run, which therefore isn't tappable.
     var onTap: (() -> Void)?
@@ -640,8 +676,8 @@ private struct EventBlock: View {
     private var fitsName: Bool { height >= 16 }
     private var cornerRadius: CGFloat { min(6, height / 2) }
 
-    private var displayName: String { TimerPath(event.timerName).displayName }
-    private var durationText: String { DurationFormatter.compact(event.duration) }
+    private var displayName: String { TimerPath(timerName).displayName }
+    private var durationText: String { DurationFormatter.compact(duration) }
 
     var body: some View {
         let textColor: Color = isLight(color) ? .black : .white
@@ -650,7 +686,7 @@ private struct EventBlock: View {
                 HStack(spacing: 4) {
                     Text(displayName)
                         .fontWeight(.semibold)
-                    if event.isInProgress {
+                    if isInProgress {
                         Text("· running").opacity(0.9)
                     }
                     Spacer(minLength: 4)
@@ -671,19 +707,30 @@ private struct EventBlock: View {
             }
         }
         .frame(width: width, height: height, alignment: .topLeading)
-        .background(color.opacity(event.isInProgress ? 0.55 : 0.9))
+        .background(color.opacity(isInProgress ? 0.55 : 0.9))
         .foregroundStyle(textColor)
+        // Day-boundary lines crossing this run, drawn before the clip so they're
+        // masked to the rounded shape. Same color/position as the grid's boundary
+        // line under the block, so the boundary reads continuously through it.
+        .overlay(alignment: .top) {
+            ForEach(Array(boundaryOffsets.enumerated()), id: \.offset) { _, y in
+                Rectangle()
+                    .fill(textColor.opacity(0.45))
+                    .frame(width: width, height: 1)
+                    .offset(y: y)
+            }
+        }
         .clipShape(.rect(cornerRadius: cornerRadius))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius)
-                .strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
+                .strokeBorder(color, lineWidth: isInProgress ? 1.5 : 0)
         )
         // Expose each run as one element (e.g. "event-Focus") so UI tests can
         // locate it and measure its on-screen position across a pinch; the label
         // carries the name + duration for VoiceOver and assertions.
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("event-\(displayName)")
-        .accessibilityLabel("\(displayName)\(event.isInProgress ? ", running" : ""), \(durationText)")
+        .accessibilityLabel("\(displayName)\(isInProgress ? ", running" : ""), \(durationText)")
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
     }
