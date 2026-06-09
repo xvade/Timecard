@@ -20,4 +20,19 @@ final class DurationFormatterTests: XCTestCase {
     func testTruncatesFractionalSeconds() {
         XCTAssertEqual(DurationFormatter.hms(9.99), "00:00:09")
     }
+
+    func testCompactPicksLargestUnits() {
+        XCTAssertEqual(DurationFormatter.compact(2 * 3600 + 5 * 60), "2h 5m")
+        XCTAssertEqual(DurationFormatter.compact(2 * 3600), "2h")          // drops 0m
+        XCTAssertEqual(DurationFormatter.compact(45 * 60), "45m")
+        XCTAssertEqual(DurationFormatter.compact(45 * 60 + 30), "45m")     // seconds hidden once minutes show
+        XCTAssertEqual(DurationFormatter.compact(30), "30s")
+        XCTAssertEqual(DurationFormatter.compact(0), "0s")
+    }
+
+    func testCompactClampsNegativeAndTruncates() {
+        XCTAssertEqual(DurationFormatter.compact(-10), "0s")
+        XCTAssertEqual(DurationFormatter.compact(90.9), "1m")
+        XCTAssertEqual(DurationFormatter.compact(48 * 3600), "48h")        // hours uncapped
+    }
 }

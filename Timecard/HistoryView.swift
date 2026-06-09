@@ -640,17 +640,26 @@ private struct EventBlock: View {
     private var fitsName: Bool { height >= 16 }
     private var cornerRadius: CGFloat { min(6, height / 2) }
 
+    private var displayName: String { TimerPath(event.timerName).displayName }
+    private var durationText: String { DurationFormatter.compact(event.duration) }
+
     var body: some View {
         let textColor: Color = isLight(color) ? .black : .white
         Group {
             if fitsName {
                 HStack(spacing: 4) {
-                    Text(TimerPath(event.timerName).displayName)
+                    Text(displayName)
                         .fontWeight(.semibold)
                     if event.isInProgress {
                         Text("· running").opacity(0.9)
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
+                    // Duration, shown in the upper-right exactly when the name
+                    // fits. Higher layout priority so the name truncates first
+                    // and the duration stays fully readable in the corner.
+                    Text(durationText)
+                        .opacity(0.8)
+                        .layoutPriority(1)
                 }
                 .font(.caption)
                 .lineLimit(1)
@@ -670,9 +679,11 @@ private struct EventBlock: View {
                 .strokeBorder(color, lineWidth: event.isInProgress ? 1.5 : 0)
         )
         // Expose each run as one element (e.g. "event-Focus") so UI tests can
-        // locate it and measure its on-screen position across a pinch.
+        // locate it and measure its on-screen position across a pinch; the label
+        // carries the name + duration for VoiceOver and assertions.
         .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("event-\(TimerPath(event.timerName).displayName)")
+        .accessibilityIdentifier("event-\(displayName)")
+        .accessibilityLabel("\(displayName)\(event.isInProgress ? ", running" : ""), \(durationText)")
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
     }

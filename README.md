@@ -19,7 +19,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   (swipe right to return). Each day is a full 24-hour grid; runs are colored
   blocks sized to their real duration so they tile without overlapping (only one
   timer runs at a time), each labeled with the timer's name when it's tall
-  enough, and the in-progress run shows live. It opens scrolled to "now." A
+  enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
+  upper-right corner whenever that name is — and the in-progress run shows live. It opens scrolled to "now." A
   header bar always shows the day at the top, day boundaries are marked inline,
   and scrolling up loads earlier days. **Pinch to zoom** the hour density: the
   timeline re-lays out live and stays centered on the point under your fingers
