@@ -47,6 +47,8 @@ public final class TimecardStore: ObservableObject {
             self.data = TimecardData()
             self.lastSaveError = error
         }
+        // Bridge older files (per-timer colors) into the top-level group colors.
+        migrateGroupColorsIfNeeded()
     }
 
     // MARK: Derived state
@@ -160,8 +162,12 @@ public final class TimecardStore: ObservableObject {
 
     /// Adds a new timer and returns it. The name may be a folder path
     /// (`"Work/Meetings/Standup"`); it is normalized before storing. Blank names
-    /// fall back to "Untitled". When no color is given, one is auto-assigned from
-    /// the palette so new timers look distinct.
+    /// fall back to "Untitled".
+    ///
+    /// Color is a property of the timer's *top-level group* (its first path
+    /// component), not the individual timer: a timer added into an existing group
+    /// inherits that group's color, and one that starts a new group is assigned a
+    /// distinct palette color (or `color`, if given, which sets the group's color).
     ///
     /// The returned timer carries a fresh, stable ``TimerDefinition/id`` that is
     /// preserved across later renames and folder moves.
@@ -170,27 +176,77 @@ public final class TimecardStore: ObservableObject {
         let path = TimerPath(name)
         let timer = TimerDefinition(
             name: path.isEmpty ? "Untitled" : path.rawValue,
-            color: color ?? TimerColor.preset(forIndex: data.timers.count),
             createdAt: now()
         )
         data.timers.append(timer)
+        if let color {
+            data.topLevelColors[timer.topLevelKey] = color
+        } else if data.topLevelColors[timer.topLevelKey] == nil {
+            data.topLevelColors[timer.topLevelKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+        }
         persist()
         return timer
     }
 
     /// Replaces the entire state with a restored backup snapshot and persists
     /// it. Used by the in-app restore flow *after* the user confirms, since it
-    /// discards all current timers, history, and any running timer.
+    /// discards all current timers, history, and any running timer. A backup
+    /// predating top-level group colors is migrated on the way in.
     public func restore(_ restored: TimecardData) {
         data = restored
+        migrateGroupColorsIfNeeded()
         persist()
     }
 
-    /// Changes the color of the timer with `id`. Unknown ids are ignored.
-    public func setColor(_ id: UUID, to color: TimerColor) {
-        guard let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
-        data.timers[index].color = color
+    // MARK: Colors (per top-level group)
+
+    /// The color of a top-level group (a top-level folder name or a root timer's
+    /// name), falling back to the default if none is set.
+    public func topLevelColor(_ key: String) -> TimerColor {
+        data.topLevelColors[key] ?? .default
+    }
+
+    /// The display color for `timer`: the color of its top-level group, so all
+    /// timers in a folder share one color.
+    public func color(for timer: TimerDefinition) -> TimerColor {
+        data.topLevelColors[timer.topLevelKey] ?? timer.color
+    }
+
+    /// The display color for a run recorded under `name` (a full path string),
+    /// resolved by its top-level component. Used by history for runs whose timer
+    /// may since have been deleted.
+    public func color(forPath name: String) -> TimerColor {
+        let key = TimerPath(name).components.first ?? name
+        return data.topLevelColors[key] ?? .default
+    }
+
+    /// Sets the color of a top-level group — recoloring every timer in that
+    /// top-level folder (or the single root timer of that name) at once.
+    public func setTopLevelColor(_ key: String, to color: TimerColor) {
+        guard !key.isEmpty else { return }
+        data.topLevelColors[key] = color
         persist()
+    }
+
+    /// Assigns a distinct palette color to any current top-level group that has
+    /// none yet (e.g. a rename just created a new group). Does not persist.
+    private func ensureGroupColors() {
+        for timer in data.timers where data.topLevelColors[timer.topLevelKey] == nil {
+            data.topLevelColors[timer.topLevelKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+        }
+    }
+
+    /// Bridges files saved before colors became a top-level-group property: each
+    /// group without a color adopts its first member's old per-timer color (so
+    /// existing setups keep a sensible look), and any remaining gaps fall to the
+    /// palette. Persists only if it changed something.
+    private func migrateGroupColorsIfNeeded() {
+        var changed = false
+        for timer in data.timers where data.topLevelColors[timer.topLevelKey] == nil {
+            data.topLevelColors[timer.topLevelKey] = timer.color
+            changed = true
+        }
+        if changed { persist() }
     }
 
     /// Renames (and/or moves) the timer with `id`. The new name may be a folder
@@ -202,9 +258,22 @@ public final class TimecardStore: ObservableObject {
     public func renameTimer(_ id: UUID, to name: String) {
         let path = TimerPath(name)
         guard !path.isEmpty, let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
+        let oldKey = data.timers[index].topLevelKey
+        let wasRootOwned = data.timers[index].path.components.count == 1
         data.timers[index].name = path.rawValue
         if data.activeRun?.timerID == id {
             data.activeRun?.timerName = path.rawValue
+        }
+        // Keep the color sensible as the timer changes group: moving into an
+        // existing group inherits its color; a root timer that owned its color
+        // keeps it across a rename; any other new group gets a fresh palette color.
+        let newKey = data.timers[index].topLevelKey
+        if newKey != oldKey, data.topLevelColors[newKey] == nil {
+            if wasRootOwned, let owned = data.topLevelColors[oldKey] {
+                data.topLevelColors[newKey] = owned
+            } else {
+                data.topLevelColors[newKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+            }
         }
         persist()
     }
@@ -236,7 +305,16 @@ public final class TimecardStore: ObservableObject {
             }
             changed = true
         }
-        if changed { persist() }
+        if changed {
+            // Renaming a *top-level* folder carries its shared color to the new
+            // name (deeper renames don't change the top-level color key).
+            if oldFolder.count == 1, let newTop = newFolder.first, newTop != oldFolder[0],
+               let color = data.topLevelColors[oldFolder[0]], data.topLevelColors[newTop] == nil {
+                data.topLevelColors[newTop] = color
+            }
+            ensureGroupColors()
+            persist()
+        }
     }
 
     /// Removes the timer with `id`. If it is currently running, its run is

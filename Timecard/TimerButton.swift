@@ -10,6 +10,9 @@ struct TimerButton: View {
     let timer: TimerDefinition
     /// Whether this timer is the one currently running.
     let isActive: Bool
+    /// The timer's display color — its top-level group's color, resolved by the
+    /// caller (all timers in a folder share one color).
+    let timerColor: TimerColor
     /// When `true`, show the timer's folder path above its name. Used in search
     /// results (where timers from different folders are mixed) to disambiguate.
     var showsFolderPath: Bool = false
@@ -20,11 +23,11 @@ struct TimerButton: View {
     let action: () -> Void
 
     /// The timer's color as a SwiftUI color.
-    private var color: Color { Color(timer.color) }
+    private var color: Color { Color(timerColor) }
 
     /// Legible text color when the button is filled with `color`: dark text on
     /// light colors, light text on dark ones.
-    private var activeForeground: Color { timer.color.isLight ? .black : .white }
+    private var activeForeground: Color { timerColor.isLight ? .black : .white }
 
     /// Folder path rendered as a breadcrumb, e.g. "Work › Meetings".
     private var folderBreadcrumb: String {
@@ -122,8 +125,8 @@ struct FolderCell: View {
 
 #Preview {
     VStack {
-        TimerButton(timer: TimerDefinition(name: "Work", color: .presets[0]), isActive: true) {}
-        TimerButton(timer: TimerDefinition(name: "Email", color: .presets[6]), isActive: false) {}
+        TimerButton(timer: TimerDefinition(name: "Work"), isActive: true, timerColor: .presets[0]) {}
+        TimerButton(timer: TimerDefinition(name: "Email"), isActive: false, timerColor: .presets[6]) {}
     }
     .padding()
 }

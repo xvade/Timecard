@@ -58,6 +58,11 @@ public struct TimerDefinition: Identifiable, Codable, Equatable, Hashable {
     /// The folders enclosing this timer, e.g. `["Work", "Meetings"]`. Empty when
     /// the timer is at the root.
     public var folderComponents: [String] { path.folderComponents }
+
+    /// The key for this timer's color group: its first path component — the
+    /// top-level folder it lives under (`"Work"` for `Work/Meetings/Standup`),
+    /// or its own name for a root timer. Timers sharing this key share a color.
+    public var topLevelKey: String { path.components.first ?? name }
 }
 
 // MARK: - TimeEntry
@@ -153,21 +158,30 @@ public struct TimecardData: Codable, Equatable {
     public var entries: [TimeEntry]
     /// The run in progress, or `nil` when idle.
     public var activeRun: ActiveRun?
+    /// Color per *top-level group*, keyed by a timer's first path component — a
+    /// top-level folder name (`"Work"`) or a root timer's own name (`"Lunch"`).
+    /// Every timer draws its color from its top-level group, so all timers in a
+    /// folder share that folder's color and nested subfolders don't carry their
+    /// own. Tolerant decode: files saved before colors moved to groups have this
+    /// empty and are migrated from the per-timer ``TimerDefinition/color`` on load.
+    public var topLevelColors: [String: TimerColor]
 
     public init(
         schemaVersion: Int = currentSchemaVersion,
         timers: [TimerDefinition] = [],
         entries: [TimeEntry] = [],
-        activeRun: ActiveRun? = nil
+        activeRun: ActiveRun? = nil,
+        topLevelColors: [String: TimerColor] = [:]
     ) {
         self.schemaVersion = schemaVersion
         self.timers = timers
         self.entries = entries
         self.activeRun = activeRun
+        self.topLevelColors = topLevelColors
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timers, entries, activeRun
+        case schemaVersion, timers, entries, activeRun, topLevelColors
     }
 
     // Tolerant decoding: any absent field uses its default rather than failing.
@@ -178,5 +192,6 @@ public struct TimecardData: Codable, Equatable {
         timers = try container.decodeIfPresent([TimerDefinition].self, forKey: .timers) ?? []
         entries = try container.decodeIfPresent([TimeEntry].self, forKey: .entries) ?? []
         activeRun = try container.decodeIfPresent(ActiveRun.self, forKey: .activeRun)
+        topLevelColors = try container.decodeIfPresent([String: TimerColor].self, forKey: .topLevelColors) ?? [:]
     }
 }

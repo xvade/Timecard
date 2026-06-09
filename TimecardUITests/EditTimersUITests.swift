@@ -33,6 +33,29 @@ final class EditTimersUITests: XCTestCase {
                        "a timer inside Personal shouldn't appear in the root Edit list")
     }
 
+    /// Inside a folder, color is inherited: a single "folder color" control edits
+    /// the whole folder's color, and the timer rows are read-only.
+    func testInsideFolderOffersOneInheritedColorControl() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        // Drill into the Work folder, then Edit it.
+        let work = app.descendants(matching: .any)["folder-Work"]
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.buttons["Edit"].tap()
+
+        // One editable control for the whole folder's color…
+        XCTAssertTrue(app.descendants(matching: .any)["edit-group-color-Work"].waitForExistence(timeout: 3),
+                      "inside a folder there should be a single folder-color control")
+        // …and the folder's timers are listed (their color inherited, read-only).
+        XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Email"].exists,
+                      "the folder's timers are shown")
+        add(screenshot(app, name: "edit-inside-folder"))
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

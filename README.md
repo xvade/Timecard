@@ -50,9 +50,13 @@ timer to switch to it, and export your history as CSV to your laptop.
 - **Stable IDs** — every timer has a unique id that's preserved across renames
   and folder moves, and that id is included in the CSV export so runs of the same
   timer can be grouped even if its name/path changed over time.
-- **Colors** — each timer has its own color (pick any with the system color
-  picker; new timers are auto-assigned a distinct one). The button shows it —
-  solid while running, a soft tint when idle.
+- **Colors** — color belongs to each **top-level folder** and to **root timers**
+  (those in no folder); every timer **inherits its top-level folder's color**, so
+  a whole folder reads as one color at a glance. Pick any with the system color
+  picker (a new group is auto-assigned a distinct one). Edit a top-level folder's
+  or root timer's color on the root Edit screen, or change a folder's color from
+  inside it; the buttons, header band, and history blocks all show it — solid
+  while running, a soft tint when idle.
 - **Search** — a global search bar matches the full path (folder or leaf), so you
   can start any timer quickly from anywhere, with its folder shown for context.
 - **Edit** — scoped to the folder you're browsing: it lists that folder's
@@ -215,6 +219,14 @@ iCloud entitlement, which is why it isn't the default.)
   children by permuting only the array slots its timers occupy (a subfolder moves
   as a whole block), which leaves other folders untouched and needs no contiguity
   assumption.
+- **Color is a top-level-group property.** Rather than a color per timer, the
+  document keeps a small `topLevelColors` map keyed by each timer's first path
+  component — a top-level folder (`Work`) or a root timer (`Lunch`). A timer's
+  displayed color is looked up from that map (`store.color(for:)`), so all timers
+  in a folder share one color and nested subfolders don't carry their own. The
+  store keeps the map populated as you add/rename/move (carrying a folder's color
+  across a rename), and files saved before this change are migrated on load by
+  seeding each group from its first member's old per-timer color.
 - **Forward-compatible storage.** The on-disk JSON carries a `schemaVersion`, and
   decoding tolerates missing fields — so older/newer files still load. New
   optional fields (timer colors, categories, notes, tags…) can be added without a

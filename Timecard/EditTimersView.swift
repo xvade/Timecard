@@ -11,8 +11,15 @@ import TimecardKit
 /// timers; to reorder a subfolder's *own* contents, open it on the home screen and
 /// tap Edit there. Folders are still expressed in a timer's name using "/" (e.g.
 /// `Work/Meetings/Standup`); typing a path into a name is how you move a timer
-/// between folders. All edits go straight to the ``TimecardStore``, which persists
-/// them immediately.
+/// between folders.
+///
+/// **Color** belongs to a *top-level group* — a top-level folder or a root
+/// timer — and every timer inherits its top-level folder's color. So at the root
+/// each folder/root-timer row has an editable color well; inside a folder, a
+/// "Folder color" control at the top edits the (top-level) folder's color while
+/// the rows show their inherited color as a read-only swatch.
+///
+/// All edits go straight to the ``TimecardStore``, which persists them immediately.
 struct EditTimersView: View {
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.dismiss) private var dismiss
@@ -36,6 +43,20 @@ struct EditTimersView: View {
     var body: some View {
         NavigationStack {
             List {
+                // Inside a folder, color is inherited from the top-level folder;
+                // offer that one editable control here (the rows below are
+                // read-only swatches).
+                if let key = folder.first {
+                    Section {
+                        ColorPicker(selection: topLevelColorBinding(key), supportsOpacity: false) {
+                            Label("\(key) color", systemImage: "paintpalette.fill")
+                        }
+                        .accessibilityIdentifier("edit-group-color-\(key)")
+                    } footer: {
+                        Text("Every timer in “\(key)” shares this color.")
+                    }
+                }
+
                 Section {
                     ForEach(items) { item in
                         row(for: item)
@@ -50,7 +71,9 @@ struct EditTimersView: View {
                 } header: {
                     Text(folder.isEmpty ? "Timers" : folder.joined(separator: " › "))
                 } footer: {
-                    Text("Tap Edit, then drag to reorder timers and folders in this folder. Swipe a timer to delete it. Use “/” in a name to nest into a subfolder, e.g. Work/Meetings/Standup.")
+                    Text(folder.isEmpty
+                         ? "Each top-level folder and root timer has its own color; timers inside a folder inherit it. Tap Edit, then drag to reorder. Swipe a timer to delete it. Use “/” in a name to nest into a subfolder."
+                         : "Tap Edit, then drag to reorder. Swipe a timer to delete it. Colors are inherited from the folder above.")
                 }
 
                 Section("Add Timer") {
@@ -76,19 +99,42 @@ struct EditTimersView: View {
         }
     }
 
-    /// One reorderable row: a folder summary or an editable timer.
+    /// Whether rows at this level own an editable color. Only top-level groups
+    /// (the rows shown at the root) do; deeper rows inherit and are read-only.
+    private var rowsAreColorEditable: Bool { folder.isEmpty }
+
+    /// One reorderable row: a folder summary or an editable timer. Color wells are
+    /// editable only at the root (top-level groups); deeper rows show the
+    /// inherited color read-only.
     @ViewBuilder
     private func row(for item: FolderItem) -> some View {
         switch item {
         case .subfolder(let name):
-            FolderEditRow(name: name, itemCount: store.contents(ofFolder: folder + [name]).items.count)
+            let childPath = folder + [name]
+            FolderEditRow(
+                name: name,
+                itemCount: store.contents(ofFolder: childPath).items.count,
+                color: store.color(forPath: childPath.joined(separator: "/")),
+                onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(name, to: $0) } : nil
+            )
         case .timer(let timer):
             TimerEditRow(
                 timer: timer,
+                color: store.color(for: timer),
                 onRename: { store.renameTimer(timer.id, to: $0) },
-                onRecolor: { store.setColor(timer.id, to: $0) }
+                // A root timer owns its color (keyed by its name); a foldered one
+                // inherits and isn't editable here.
+                onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(timer.name, to: $0) } : nil
             )
         }
+    }
+
+    /// Two-way bridge from a top-level group's stored color to a `ColorPicker`.
+    private func topLevelColorBinding(_ key: String) -> Binding<Color> {
+        Binding(
+            get: { Color(store.topLevelColor(key)) },
+            set: { store.setTopLevelColor(key, to: TimerColor($0)) }
+        )
     }
 
     private var trimmedNewName: String {
@@ -118,17 +164,46 @@ struct EditTimersView: View {
     }
 }
 
-/// A non-editable, draggable summary row for a subfolder in the Edit list. It
-/// reorders like any other item; to edit what's *inside* it, open the folder on
-/// the home screen and tap Edit there.
+/// The leading color element of an Edit row: an editable `ColorPicker` when
+/// `onRecolor` is set (a top-level group), otherwise a read-only swatch showing
+/// the inherited color.
+private struct GroupColorControl: View {
+    let color: TimerColor
+    var onRecolor: ((TimerColor) -> Void)?
+
+    var body: some View {
+        if let onRecolor {
+            ColorPicker(
+                "Color",
+                selection: Binding(get: { Color(color) }, set: { onRecolor(TimerColor($0)) }),
+                supportsOpacity: false
+            )
+            .labelsHidden()
+        } else {
+            Circle()
+                .fill(Color(color))
+                .frame(width: 22, height: 22)
+                .overlay(Circle().strokeBorder(Color(.separator), lineWidth: 0.5))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A draggable summary row for a subfolder in the Edit list. At the root its
+/// color is editable (it's a top-level group); deeper, it shows the inherited
+/// color read-only. To edit what's *inside* it, open the folder on the home
+/// screen and tap Edit there.
 private struct FolderEditRow: View {
     let name: String
     let itemCount: Int
+    let color: TimerColor
+    var onRecolor: ((TimerColor) -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
+            GroupColorControl(color: color, onRecolor: onRecolor)
             Image(systemName: "folder.fill")
-                .foregroundStyle(.tint)
+                .foregroundStyle(.secondary)
             Text(name)
             Spacer(minLength: 8)
             Text("^[\(itemCount) item](inflect: true)")
@@ -140,24 +215,28 @@ private struct FolderEditRow: View {
     }
 }
 
-/// One editable row: a color well plus the name field. The in-progress name is
+/// One timer row: a color element plus the name field. The in-progress name is
 /// held in local state so the field can be cleared and retyped freely; each
 /// change is pushed to the store, which ignores blank names (so a button never
-/// ends up with an empty label). The color well opens the system color picker
-/// for fully custom colors.
+/// ends up with an empty label). The color is editable only for a root timer
+/// (a top-level group); a foldered timer inherits its folder's color, shown as a
+/// read-only swatch.
 private struct TimerEditRow: View {
     let timer: TimerDefinition
+    let color: TimerColor
     let onRename: (String) -> Void
-    let onRecolor: (TimerColor) -> Void
+    var onRecolor: ((TimerColor) -> Void)?
 
     @State private var name: String
 
     init(
         timer: TimerDefinition,
+        color: TimerColor,
         onRename: @escaping (String) -> Void,
-        onRecolor: @escaping (TimerColor) -> Void
+        onRecolor: ((TimerColor) -> Void)?
     ) {
         self.timer = timer
+        self.color = color
         self.onRename = onRename
         self.onRecolor = onRecolor
         _name = State(initialValue: timer.name)
@@ -165,8 +244,7 @@ private struct TimerEditRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ColorPicker("Timer color", selection: colorBinding, supportsOpacity: false)
-                .labelsHidden()
+            GroupColorControl(color: color, onRecolor: onRecolor)
             TextField("Folder/Name", text: $name)
                 .autocorrectionDisabled()
                 .onChange(of: name) { _, newValue in
@@ -174,14 +252,6 @@ private struct TimerEditRow: View {
                 }
         }
         .accessibilityIdentifier("edit-timer-\(timer.displayName)")
-    }
-
-    /// Bridges the timer's stored color to the `ColorPicker`'s `Color` binding.
-    private var colorBinding: Binding<Color> {
-        Binding(
-            get: { Color(timer.color) },
-            set: { onRecolor(TimerColor($0)) }
-        )
     }
 }
 

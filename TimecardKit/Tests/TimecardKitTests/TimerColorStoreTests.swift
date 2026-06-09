@@ -10,37 +10,82 @@ final class TimerColorStoreTests: XCTestCase {
         store = TimecardStore(storage: InMemoryTimecardStorage())
     }
 
-    // MARK: Color
+    // MARK: Color (per top-level group)
 
-    func testNewTimersGetDistinctAutoColors() {
+    func testNewRootTimersGetDistinctAutoColors() {
         let a = store.addTimer(name: "A")
         let b = store.addTimer(name: "B")
-        XCTAssertEqual(a.color, TimerColor.preset(forIndex: 0))
-        XCTAssertEqual(b.color, TimerColor.preset(forIndex: 1))
-        XCTAssertNotEqual(a.color, b.color)
+        XCTAssertEqual(store.color(for: a), TimerColor.preset(forIndex: 0))
+        XCTAssertEqual(store.color(for: b), TimerColor.preset(forIndex: 1))
+        XCTAssertNotEqual(store.color(for: a), store.color(for: b))
     }
 
-    func testAddTimerRespectsExplicitColor() {
+    func testTimersInSameFolderShareTheFolderColor() {
+        let email = store.addTimer(name: "Work/Email")
+        let standup = store.addTimer(name: "Work/Meetings/Standup")
+        // Both inherit "Work"'s color; the second adds no new group color.
+        XCTAssertEqual(store.color(for: email), store.color(for: standup))
+        XCTAssertEqual(store.color(for: email), store.topLevelColor("Work"))
+    }
+
+    func testDifferentTopLevelFoldersGetDifferentColors() {
+        let work = store.addTimer(name: "Work/Email")
+        let personal = store.addTimer(name: "Personal/Run")
+        XCTAssertNotEqual(store.color(for: work), store.color(for: personal))
+    }
+
+    func testAddTimerRespectsExplicitColorAsGroupColor() {
         let green = TimerColor(red: 0, green: 1, blue: 0)
-        let timer = store.addTimer(name: "Work", color: green)
-        XCTAssertEqual(timer.color, green)
+        store.addTimer(name: "Work/Email", color: green)
+        let sibling = store.addTimer(name: "Work/Calls")
+        XCTAssertEqual(store.topLevelColor("Work"), green)
+        XCTAssertEqual(store.color(for: sibling), green, "a later sibling inherits the group color")
     }
 
-    func testSetColorUpdatesTimerAndPersists() {
-        let timer = store.addTimer(name: "Work")
+    func testSetTopLevelColorRecolorsWholeFolderAndPersists() {
+        let email = store.addTimer(name: "Work/Email")
+        let standup = store.addTimer(name: "Work/Meetings/Standup")
         let purple = TimerColor(red: 0.5, green: 0, blue: 0.5)
-        store.setColor(timer.id, to: purple)
-        XCTAssertEqual(store.timers.first?.color, purple)
+        store.setTopLevelColor("Work", to: purple)
+        XCTAssertEqual(store.color(for: email), purple)
+        XCTAssertEqual(store.color(for: standup), purple)
 
-        // A reloaded store sees the persisted color.
+        // A reloaded store sees the persisted group color.
         let reloaded = TimecardStore(storage: InMemoryTimecardStorage(initial: store.data))
-        XCTAssertEqual(reloaded.timers.first?.color, purple)
+        XCTAssertEqual(reloaded.topLevelColor("Work"), purple)
     }
 
-    func testSetColorIgnoresUnknownID() {
-        store.addTimer(name: "Work")
-        store.setColor(UUID(), to: TimerColor(red: 1, green: 0, blue: 0))
-        XCTAssertEqual(store.timers.first?.color, TimerColor.preset(forIndex: 0))
+    func testRenamingTopLevelFolderKeepsItsColor() {
+        store.addTimer(name: "Work/Email")
+        let purple = TimerColor(red: 0.5, green: 0, blue: 0.5)
+        store.setTopLevelColor("Work", to: purple)
+        store.renameFolder(["Work"], to: "Job")
+        XCTAssertEqual(store.topLevelColor("Job"), purple, "color follows a top-level folder rename")
+        XCTAssertEqual(store.color(for: store.timers.first!), purple)
+    }
+
+    func testMovingTimerIntoFolderInheritsFolderColor() {
+        store.addTimer(name: "Work/Email")
+        let purple = TimerColor(red: 0.5, green: 0, blue: 0.5)
+        store.setTopLevelColor("Work", to: purple)
+        let lunch = store.addTimer(name: "Lunch")          // its own group
+        XCTAssertNotEqual(store.color(for: lunch), purple)
+        store.renameTimer(lunch.id, to: "Work/Lunch")      // move under Work
+        XCTAssertEqual(store.color(for: store.timers.first { $0.id == lunch.id }!), purple)
+    }
+
+    func testMigratesPerTimerColorsIntoGroupColors() {
+        // Simulate an older file: timers carry per-timer colors, no group map.
+        let blue = TimerColor(red: 0, green: 0, blue: 1)
+        let red = TimerColor(red: 1, green: 0, blue: 0)
+        let data = TimecardData(timers: [
+            TimerDefinition(name: "Work/Email", color: blue),
+            TimerDefinition(name: "Work/Calls", color: red),     // ignored: first member wins
+            TimerDefinition(name: "Lunch", color: red),
+        ])
+        let migrated = TimecardStore(storage: InMemoryTimecardStorage(initial: data))
+        XCTAssertEqual(migrated.topLevelColor("Work"), blue)
+        XCTAssertEqual(migrated.topLevelColor("Lunch"), red)
     }
 
     // MARK: Search

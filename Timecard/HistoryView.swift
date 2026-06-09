@@ -491,7 +491,7 @@ private struct TimelineContent: View {
                             timerName: run.timerName,
                             duration: run.duration,
                             isInProgress: run.isInProgress,
-                            color: color(forTimerID: run.timerID),
+                            color: blockColor(timerID: run.timerID, name: run.timerName),
                             width: blockWidth,
                             height: height,
                             boundaryOffsets: run.dayBoundaries.map {
@@ -510,7 +510,7 @@ private struct TimelineContent: View {
                 let bounds = store.neighborBounds(forEntry: entry.id, now: now)
                 EditingOverlay(
                     entryID: entry.id,
-                    color: color(forTimerID: entry.timerID),
+                    color: blockColor(timerID: entry.timerID, name: entry.timerName),
                     name: TimerPath(entry.timerName).displayName,
                     earliestDay: earliestDay,
                     hourHeight: hourHeight,
@@ -557,11 +557,14 @@ private struct TimelineContent: View {
         return top < visibleBottom && (top + height) > visibleTop
     }
 
-    private func color(forTimerID timerID: UUID) -> Color {
+    /// The color for a run: its timer's top-level group color when the timer
+    /// still exists, else resolved from the run's recorded path (so a deleted
+    /// timer's runs keep their former group color where possible).
+    private func blockColor(timerID: UUID, name: String) -> Color {
         if let timer = store.timers.first(where: { $0.id == timerID }) {
-            return Color(timer.color)
+            return Color(store.color(for: timer))
         }
-        return Color(.systemGray)
+        return Color(store.color(forPath: name))
     }
 }
 
@@ -990,6 +993,7 @@ private struct TimerPickerView: View {
                                 TimerButton(
                                     timer: timer,
                                     isActive: timer.id == currentTimerID,
+                                    timerColor: store.color(for: timer),
                                     subtitleOverride: timer.id == currentTimerID ? "Current" : "Tap to assign"
                                 ) {
                                     onPick(timer.id)

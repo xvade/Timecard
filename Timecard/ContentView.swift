@@ -331,6 +331,7 @@ struct HomeView: View {
         TimerButton(
             timer: timer,
             isActive: store.activeRun?.timerID == timer.id,
+            timerColor: store.color(for: timer),
             showsFolderPath: showsFolderPath
         ) {
             store.startTimer(timer.id)

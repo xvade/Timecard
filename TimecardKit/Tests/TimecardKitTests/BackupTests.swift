@@ -36,20 +36,20 @@ final class BackupTriggerTests: XCTestCase {
     func testEverySetupChangeIsBackedUp() {
         let work = store.addTimer(name: "Work")            // 1
         store.renameTimer(work.id, to: "Deep Work")        // 2
-        store.setColor(work.id, to: TimerColor(red: 1, green: 0, blue: 0)) // 3
+        store.setTopLevelColor("Deep Work", to: TimerColor(red: 1, green: 0, blue: 0)) // 3
         store.addTimer(name: "Email")                      // 4
         store.moveTimers(fromOffsets: IndexSet(integer: 0), toOffset: 2) // 5
 
         XCTAssertEqual(spy.calls.count, 5, "each edit refreshes the backup")
         // The latest snapshot reflects the rename, recolor, addition, and reorder.
         XCTAssertEqual(spy.lastData?.timers.map(\.name), ["Email", "Deep Work"])
-        XCTAssertEqual(spy.lastData?.timers.last?.color, TimerColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(spy.lastData?.topLevelColors["Deep Work"], TimerColor(red: 1, green: 0, blue: 0))
     }
 
     func testColorIsIncludedInBackup() {
         let green = TimerColor(red: 0, green: 1, blue: 0)
         store.addTimer(name: "Work", color: green)
-        XCTAssertEqual(spy.lastData?.timers.first?.color, green)
+        XCTAssertEqual(spy.lastData?.topLevelColors["Work"], green)
     }
 
     func testRunsAreBackedUp() {

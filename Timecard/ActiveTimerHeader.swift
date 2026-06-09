@@ -17,15 +17,20 @@ struct ActiveTimerHeader: View {
         return store.timers.first { $0.id == run.timerID }
     }
 
+    /// The running timer's color (its top-level group's color), if running.
+    private var runningColor: TimerColor? {
+        runningTimer.map { store.color(for: $0) }
+    }
+
     /// Color to fill the header band with while a timer runs; `nil` when idle.
     private var bandColor: Color? {
         guard store.activeRun != nil else { return nil }
-        return runningTimer.map { Color($0.color) } ?? .accentColor
+        return runningColor.map { Color($0) } ?? .accentColor
     }
 
     /// Legible text/icon color on top of `bandColor`.
     private var bandForeground: Color {
-        (runningTimer?.color.isLight ?? false) ? .black : .white
+        (runningColor?.isLight ?? false) ? .black : .white
     }
 
     /// The running timer's path, parsed from the active run's stored name.
