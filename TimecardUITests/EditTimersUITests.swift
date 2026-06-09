@@ -1,0 +1,42 @@
+import XCTest
+
+/// Verifies that the Edit screen is scoped to the folder you were browsing:
+/// it lists that folder's immediate children (subfolders + direct timers) and
+/// not the timers nested inside its subfolders.
+final class EditTimersUITests: XCTestCase {
+    func testEditIsScopedToCurrentFolder() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+
+        // UI tests launch on History; swipe back to the Home screen.
+        app.swipeRight()
+
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Home should offer Edit")
+        edit.tap()
+
+        // Seed root holds folders Work & Personal plus the root timer "Quick".
+        XCTAssertTrue(app.descendants(matching: .any)["edit-folder-Work"].waitForExistence(timeout: 3),
+                      "root Edit should list the Work folder as a row")
+        XCTAssertTrue(app.descendants(matching: .any)["edit-folder-Personal"].exists,
+                      "root Edit should list the Personal folder as a row")
+        XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Quick"].exists,
+                      "root Edit should list the root-level timer")
+        add(screenshot(app, name: "edit-root-scope"))
+
+        // Timers nested inside those folders are NOT shown here — reordering them
+        // happens by opening the folder on Home and tapping Edit there.
+        XCTAssertFalse(app.descendants(matching: .any)["edit-timer-Focus"].exists,
+                       "a timer inside Work shouldn't appear in the root Edit list")
+        XCTAssertFalse(app.descendants(matching: .any)["edit-timer-Reading"].exists,
+                       "a timer inside Personal shouldn't appear in the root Edit list")
+    }
+
+    private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        return shot
+    }
+}

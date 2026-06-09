@@ -75,25 +75,38 @@ public final class TimecardStore: ObservableObject {
     }
 
     /// The immediate contents of the folder at `folderPath` (use `[]` for the
-    /// root): the names of direct subfolders and the timers sitting directly in
-    /// the folder. Powers the home screen's drill-down browser. Subfolders are
-    /// listed in first-appearance order; timers in their stored order.
+    /// root): its direct subfolders and the timers sitting directly inside it,
+    /// interleaved into a single ordered `items` list (plus `subfolders` /
+    /// `timers` split out for counts and search). Powers the home screen's
+    /// drill-down browser and the folder-scoped Edit screen.
+    ///
+    /// Ordering is by first appearance in the stored timer list — a subfolder
+    /// appears at its earliest contained timer — but is then freely rearrangeable
+    /// via ``moveItems(inFolder:fromOffsets:toOffset:)``, so a folder is a
+    /// first-class item rather than always trailing its earliest leaf.
     public func contents(ofFolder folderPath: [String]) -> FolderContents {
+        let folder = TimerPath(components: folderPath).components
         var subfolders: [String] = []
         var timersHere: [TimerDefinition] = []
+        var items: [FolderItem] = []
+        var seenFolders = Set<String>()
         for timer in data.timers {
             let comps = timer.path.components
             // Skip anything not under this folder.
-            guard comps.count > folderPath.count,
-                  Array(comps.prefix(folderPath.count)) == folderPath else { continue }
-            if comps.count == folderPath.count + 1 {
+            guard comps.count > folder.count,
+                  Array(comps.prefix(folder.count)) == folder else { continue }
+            if comps.count == folder.count + 1 {
                 timersHere.append(timer)            // a timer directly in this folder
+                items.append(.timer(timer))
             } else {
-                let child = comps[folderPath.count] // an immediate subfolder
-                if !subfolders.contains(child) { subfolders.append(child) }
+                let child = comps[folder.count]     // an immediate subfolder
+                if seenFolders.insert(child).inserted {
+                    subfolders.append(child)
+                    items.append(.subfolder(child))
+                }
             }
         }
-        return FolderContents(subfolders: subfolders, timers: timersHere)
+        return FolderContents(subfolders: subfolders, timers: timersHere, items: items)
     }
 
     // MARK: Timer control
@@ -249,6 +262,61 @@ public final class TimecardStore: ObservableObject {
         // of removed elements that sat before it.
         let adjusted = destination - source.filter { $0 < destination }.count
         data.timers.insert(contentsOf: moving, at: adjusted)
+        persist()
+    }
+
+    /// Reorders the immediate children of `folder` (use `[]` for the root) —
+    /// subfolders and direct timers, as the one interleaved list returned by
+    /// ``contents(ofFolder:)``. `source`/`destination` index that `items` list,
+    /// matching SwiftUI's `onMove(fromOffsets:toOffset:)`, so the folder-scoped
+    /// Edit screen can wire straight to it.
+    ///
+    /// Folders are first-class here: a subfolder moves as a whole block, so its
+    /// position is independent of where its earliest timer happens to sit.
+    /// Reordering inside one folder never disturbs another folder's contents or
+    /// the folder's own place within its parent — it only permutes the array
+    /// slots already occupied by this folder's timers, needing no contiguity
+    /// assumption. Reimplemented in plain Foundation to keep the kit UI-free.
+    public func moveItems(inFolder folder: [String], fromOffsets source: IndexSet, toOffset destination: Int) {
+        let f = TimerPath(components: folder).components
+
+        // The array slots holding timers under this folder, in array order.
+        let slots = data.timers.indices.filter { i in
+            let comps = data.timers[i].path.components
+            return comps.count > f.count && Array(comps.prefix(f.count)) == f
+        }
+        guard !slots.isEmpty else { return }
+
+        // Group those timers by immediate child (a direct timer is its own group;
+        // a deeper timer joins its subfolder's group), preserving appearance
+        // order. `keys` is therefore the current `items` order shown in the UI.
+        var keys: [String] = []
+        var groups: [String: [TimerDefinition]] = [:]
+        for i in slots {
+            let comps = data.timers[i].path.components
+            let key = comps.count == f.count + 1
+                ? "timer:" + data.timers[i].id.uuidString
+                : "folder:" + comps[f.count]
+            if groups[key] == nil { keys.append(key) }
+            groups[key, default: []].append(data.timers[i])
+        }
+
+        // Apply the move to the item (key) order, mirroring `moveTimers`.
+        guard source.allSatisfy({ $0 >= 0 && $0 < keys.count }),
+              destination >= 0, destination <= keys.count else { return }
+        let moving = source.map { keys[$0] }
+        var newKeys = keys
+        for index in source.sorted(by: >) { newKeys.remove(at: index) }
+        let adjusted = destination - source.filter { $0 < destination }.count
+        newKeys.insert(contentsOf: moving, at: adjusted)
+        guard newKeys != keys else { return }
+
+        // Rebuild the region in the new order (each group keeps its internal
+        // order) and write it back into the same slots, lowest first.
+        let rebuilt = newKeys.flatMap { groups[$0] ?? [] }
+        for (slot, timer) in zip(slots, rebuilt) {
+            data.timers[slot] = timer
+        }
         persist()
     }
 

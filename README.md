@@ -51,8 +51,13 @@ timer to switch to it, and export your history as CSV to your laptop.
   solid while running, a soft tint when idle.
 - **Search** — a global search bar matches the full path (folder or leaf), so you
   can start any timer quickly from anywhere, with its folder shown for context.
-- **Edit** — add, rename, recolor, delete, reorder, and re-folder your timers
-  (rename a folder to re-path everything inside it).
+- **Edit** — scoped to the folder you're browsing: it lists that folder's
+  immediate children and lets you **reorder them**, with **folders as first-class
+  draggable items** — a folder sits wherever you drag it among the timers, rather
+  than always leading the list or trailing its earliest run. You can also add,
+  rename, recolor, delete, and re-folder timers (rename a folder to re-path
+  everything inside it). To reorder a subfolder's own contents, open it on the
+  home screen and tap Edit there.
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
@@ -77,7 +82,7 @@ Timecard/
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
 │   ├── StopButton.swift       #   Fixed "Stop current timer" control
-│   ├── EditTimersView.swift   #   Add / rename / delete / reorder sheet
+│   ├── EditTimersView.swift   #   Folder-scoped add / reorder / rename sheet
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
 │   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
@@ -200,7 +205,12 @@ iCloud entitlement, which is why it isn't the default.)
   (`TimerPath` / `FolderContents`). This needs no migration — every pre-folders
   name (no `/`) is simply a root timer — and keeps the model tiny. Trade-off:
   there are no empty folders, and renaming a folder re-paths its timers (one
-  `renameFolder` call, ids preserved).
+  `renameFolder` call, ids preserved). Display order — including each folder's
+  position among its siblings — is just the order of the underlying timer list,
+  so it stays a single source of truth: `moveItems(inFolder:)` reorders a folder's
+  children by permuting only the array slots its timers occupy (a subfolder moves
+  as a whole block), which leaves other folders untouched and needs no contiguity
+  assumption.
 - **Forward-compatible storage.** The on-disk JSON carries a `schemaVersion`, and
   decoding tolerates missing fields — so older/newer files still load. New
   optional fields (timer colors, categories, notes, tags…) can be added without a

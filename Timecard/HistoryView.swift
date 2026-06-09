@@ -921,19 +921,21 @@ private struct TimerPickerView: View {
                         .padding(.top, 40)
                 } else {
                     LazyVGrid(columns: gridColumns, spacing: 12) {
-                        ForEach(contents.subfolders, id: \.self) { name in
-                            let childPath = browsePath + [name]
-                            FolderCell(name: name, itemCount: childItemCount(of: childPath)) {
-                                browsePath = childPath
-                            }
-                        }
-                        ForEach(contents.timers) { timer in
-                            TimerButton(
-                                timer: timer,
-                                isActive: timer.id == currentTimerID,
-                                subtitleOverride: timer.id == currentTimerID ? "Current" : "Tap to assign"
-                            ) {
-                                onPick(timer.id)
+                        ForEach(contents.items) { item in
+                            switch item {
+                            case .subfolder(let name):
+                                let childPath = browsePath + [name]
+                                FolderCell(name: name, itemCount: childItemCount(of: childPath)) {
+                                    browsePath = childPath
+                                }
+                            case .timer(let timer):
+                                TimerButton(
+                                    timer: timer,
+                                    isActive: timer.id == currentTimerID,
+                                    subtitleOverride: timer.id == currentTimerID ? "Current" : "Tap to assign"
+                                ) {
+                                    onPick(timer.id)
+                                }
                             }
                         }
                     }
@@ -966,8 +968,7 @@ private struct TimerPickerView: View {
     }
 
     private func childItemCount(of folder: [String]) -> Int {
-        let c = store.contents(ofFolder: folder)
-        return c.subfolders.count + c.timers.count
+        store.contents(ofFolder: folder).items.count
     }
 }
 

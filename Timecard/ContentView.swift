@@ -125,8 +125,9 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $isEditing) {
-                // Pre-seed new timers into the folder you're currently browsing.
-                EditTimersView(defaultFolder: browsePath)
+                // Edit is scoped to the folder you're browsing: it reorders and
+                // pre-seeds new timers into exactly this folder.
+                EditTimersView(folder: browsePath)
                     .environmentObject(store)
             }
             .sheet(item: $exportDocument) { document in
@@ -271,17 +272,19 @@ struct HomeView: View {
                 .padding(.top, 64)
             } else {
                 LazyVGrid(columns: gridColumns, spacing: 12) {
-                    ForEach(contents.subfolders, id: \.self) { name in
-                        let childPath = browsePath + [name]
-                        FolderCell(
-                            name: name,
-                            itemCount: childItemCount(of: childPath),
-                            action: { browsePath = childPath },
-                            onRename: { beginRenamingFolder(childPath) }
-                        )
-                    }
-                    ForEach(contents.timers) { timer in
-                        timerButton(for: timer)
+                    ForEach(contents.items) { item in
+                        switch item {
+                        case .subfolder(let name):
+                            let childPath = browsePath + [name]
+                            FolderCell(
+                                name: name,
+                                itemCount: childItemCount(of: childPath),
+                                action: { browsePath = childPath },
+                                onRename: { beginRenamingFolder(childPath) }
+                            )
+                        case .timer(let timer):
+                            timerButton(for: timer)
+                        }
                     }
                 }
                 .padding()
@@ -336,8 +339,7 @@ struct HomeView: View {
 
     /// Number of immediate items in a folder, for the folder cell's subtitle.
     private func childItemCount(of folder: [String]) -> Int {
-        let c = store.contents(ofFolder: folder)
-        return c.subfolders.count + c.timers.count
+        store.contents(ofFolder: folder).items.count
     }
 
     /// Opens the rename-folder alert seeded with the folder's current name.
