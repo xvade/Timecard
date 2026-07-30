@@ -467,6 +467,64 @@ public final class TimecardStore: ObservableObject {
         return (lower, upper)
     }
 
+    // MARK: Editing the running run
+
+    /// The limits within which the live run's start may be dragged: `lower` is the
+    /// end of the run immediately before it (start can't be pulled earlier than
+    /// that), and there is never an `upper` neighbor — its end is always "now".
+    /// Mirrors ``neighborBounds(forEntry:now:)`` for the in-progress run, which
+    /// isn't a recorded entry.
+    public func neighborBoundsForActiveRun() -> (lower: Date?, upper: Date?) {
+        guard let run = data.activeRun else { return (nil, nil) }
+        let lower = data.entries
+            .filter { $0.startedAt < run.startedAt }
+            .map { $0.stoppedAt }
+            .max()
+        return (lower, nil)
+    }
+
+    /// Adjusts the start time of the in-progress run (e.g. by dragging its start
+    /// handle on the timeline). Only the start moves — the end is always "now" —
+    /// and it is clamped so it can't precede the previous run's end or come within
+    /// `minimumDuration` of `now`. No-op when idle.
+    public func updateActiveRunStart(
+        _ startedAt: Date,
+        now: Date = Date(),
+        minimumDuration: TimeInterval = 60
+    ) {
+        guard let run = data.activeRun else { return }
+        var start = startedAt
+        if let lower = neighborBoundsForActiveRun().lower { start = max(start, lower) }
+        start = min(start, now.addingTimeInterval(-minimumDuration))
+        guard start != run.startedAt else { return }
+        data.activeRun?.startedAt = start
+        persist()
+        runBackup()
+    }
+
+    /// Reassigns the in-progress run to a different timer, keeping its start. The
+    /// header updates to the new timer immediately. Unknown timer ids and the idle
+    /// state are ignored.
+    public func reassignActiveRun(toTimer timerID: UUID) {
+        guard data.activeRun != nil,
+              let timer = data.timers.first(where: { $0.id == timerID }) else { return }
+        data.activeRun?.timerID = timer.id
+        data.activeRun?.timerName = timer.name
+        persist()
+        runBackup()
+    }
+
+    /// Stops the running timer and discards its in-progress run *without*
+    /// recording it — the "delete the currently-running entry" action from history
+    /// editing. Unlike ``stopTimer(at:)`` (which records the run), this throws the
+    /// run away entirely and leaves the app idle. No-op when idle.
+    public func discardActiveRun() {
+        guard data.activeRun != nil else { return }
+        data.activeRun = nil
+        persist()
+        runBackup()
+    }
+
     // MARK: Filling gaps
 
     /// A blank span on the timeline that a new run can fill, plus the timer to

@@ -43,12 +43,17 @@ struct HistoryView: View {
     @State private var topDayIndex = 0
     /// Bumping this asks the scroll view to animate back to "now".
     @State private var scrollToNowToken = 0
-    /// The recorded entry currently being edited on the timeline (tap a block to
-    /// enter edit mode), or `nil` when not editing.
+    /// The run currently being edited on the timeline (tap a block to enter edit
+    /// mode), or `nil` when not editing. Holds a completed entry's id or — since
+    /// the running timer is editable too — the live ``ActiveRun``'s id.
     @State private var editingEntryID: UUID?
     /// The entry whose details popup (delete / change timer) is open, if any.
     /// Set by tapping a block a second time while in edit mode.
     @State private var detailsEntry: EntryRef?
+    /// True only while a start/end handle is actively being dragged. Scrolling is
+    /// allowed throughout edit mode and suspended just for the duration of a
+    /// handle drag, so the drag adjusts the run instead of panning the timeline.
+    @State private var isDraggingHandle = false
 
     private var today: Date { calendar.startOfDay(for: now) }
 
@@ -92,11 +97,20 @@ struct HistoryView: View {
                 onNeedOlderDays: loadOlderDays,
                 scrollToNowToken: scrollToNowToken,
                 editingEntryID: editingEntryID,
+                isDraggingHandle: isDraggingHandle,
                 onSelectEntry: { editingEntryID = $0 },
                 onDismissEdit: { editingEntryID = nil },
                 onCommitEdit: { id, start, stop in
-                    store.updateEntry(id, startedAt: start, stoppedAt: stop)
+                    // The live run and completed entries share the edit pipeline;
+                    // route by which one this id belongs to (only the run's start
+                    // moves — its end is always "now").
+                    if store.activeRun?.id == id {
+                        store.updateActiveRunStart(start, now: now)
+                    } else {
+                        store.updateEntry(id, startedAt: start, stoppedAt: stop)
+                    }
                 },
+                onHandleDragChanged: { isDraggingHandle = $0 },
                 onEditDetails: { detailsEntry = EntryRef(id: $0) },
                 onTapEmpty: { time in
                     // Fill a bounded blank gap with a new run and edit it. No-op
@@ -200,9 +214,11 @@ private struct TimelineScrollView: UIViewRepresentable {
     let onNeedOlderDays: () -> Void
     let scrollToNowToken: Int
     let editingEntryID: UUID?
+    let isDraggingHandle: Bool
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onHandleDragChanged: (Bool) -> Void
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
@@ -303,6 +319,7 @@ private struct TimelineScrollView: UIViewRepresentable {
                     onSelectEntry: parent.onSelectEntry,
                     onDismissEdit: parent.onDismissEdit,
                     onCommitEdit: parent.onCommitEdit,
+                    onHandleDragChanged: parent.onHandleDragChanged,
                     onEditDetails: parent.onEditDetails,
                     onTapEmpty: parent.onTapEmpty
                 )
@@ -317,9 +334,10 @@ private struct TimelineScrollView: UIViewRepresentable {
         func apply() {
             guard let scrollView, scrollView.bounds.width > 0 else { return }
             if !isPinching { currentHourHeight = parent.hourHeight }
-            // Lock scrolling/zoom while editing a block so handle drags don't
-            // also pan or zoom the timeline.
-            scrollView.isScrollEnabled = parent.editingEntryID == nil
+            // Scrolling stays available in edit mode; it's suspended only while a
+            // start/end handle is actively being dragged, so the drag resizes the
+            // run instead of panning the timeline underneath it.
+            scrollView.isScrollEnabled = !parent.isDraggingHandle
             relayout(width: scrollView.bounds.width)
 
             // Keep the viewport steady when older days are prepended at the top.
@@ -447,6 +465,7 @@ private struct TimelineContent: View {
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onHandleDragChanged: (Bool) -> Void
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
@@ -455,6 +474,11 @@ private struct TimelineContent: View {
     private var earliestDay: Date { days.first ?? now }
     private var editingEntry: TimeEntry? {
         editingEntryID.flatMap { id in store.entries.first { $0.id == id } }
+    }
+    /// The live run, when *it* is the thing being edited (its id is selected).
+    private var editingActiveRun: ActiveRun? {
+        guard let id = editingEntryID, let run = store.activeRun, run.id == id else { return nil }
+        return run
     }
 
     var body: some View {
@@ -483,7 +507,11 @@ private struct TimelineContent: View {
             // Windowed by vertical span so off-screen (and very tall multi-day)
             // runs cost nothing.
             ForEach(timelineRuns) { run in
-                if run.entryID == nil || run.entryID != editingEntryID {
+                // A run's selection id: a completed entry's id, or — for the live
+                // run — the active run's id, so tapping it enters edit mode too.
+                let selectionID = run.entryID ?? (run.isInProgress ? store.activeRun?.id : nil)
+                // Skip the run currently being edited; the bright overlay draws it.
+                if selectionID == nil || selectionID != editingEntryID {
                     let top = y(for: run.start)
                     let height = max(2, CGFloat(run.duration / 3600) * hourHeight)
                     if intersectsVisible(top: top, height: height) {
@@ -497,7 +525,7 @@ private struct TimelineContent: View {
                             boundaryOffsets: run.dayBoundaries.map {
                                 CGFloat($0.timeIntervalSince(run.start) / 3600) * hourHeight
                             },
-                            onTap: run.entryID.map { id in { onSelectEntry(id) } }
+                            onTap: selectionID.map { id in { onSelectEntry(id) } }
                         )
                         .offset(x: gutterWidth, y: top)
                     }
@@ -505,7 +533,8 @@ private struct TimelineContent: View {
             }
 
             // Edit mode: dim everything and draw the selected run bright, with
-            // draggable start/end handles.
+            // draggable handles. A completed entry has both start and end handles;
+            // the live run has only a start handle (its end is always "now").
             if let entry = editingEntry {
                 let bounds = store.neighborBounds(forEntry: entry.id, now: now)
                 EditingOverlay(
@@ -522,11 +551,36 @@ private struct TimelineContent: View {
                     initialEnd: entry.stoppedAt,
                     lowerBound: bounds.lower,
                     upperBound: bounds.upper,
+                    editableEnd: true,
                     onCommit: onCommitEdit,
                     onDismiss: onDismissEdit,
+                    onHandleDragChanged: onHandleDragChanged,
                     onShowDetails: onEditDetails
                 )
                 .id(entry.id)
+            } else if let run = editingActiveRun {
+                let bounds = store.neighborBoundsForActiveRun()
+                EditingOverlay(
+                    entryID: run.id,
+                    color: blockColor(timerID: run.timerID, name: run.timerName),
+                    name: TimerPath(run.timerName).displayName,
+                    earliestDay: earliestDay,
+                    hourHeight: hourHeight,
+                    gutterWidth: gutterWidth,
+                    width: width,
+                    totalHeight: totalHeight,
+                    now: now,
+                    initialStart: run.startedAt,
+                    initialEnd: now,
+                    lowerBound: bounds.lower,
+                    upperBound: nil,
+                    editableEnd: false,
+                    onCommit: onCommitEdit,
+                    onDismiss: onDismissEdit,
+                    onHandleDragChanged: onHandleDragChanged,
+                    onShowDetails: onEditDetails
+                )
+                .id(run.id)
             }
         }
         .frame(width: width, height: totalHeight, alignment: .topLeading)
@@ -769,8 +823,14 @@ private struct EditingOverlay: View {
     /// `upperBound` (next run's start). `nil` = no neighbor on that side.
     let lowerBound: Date?
     let upperBound: Date?
+    /// Whether the end is editable. `false` for the live run, whose end is always
+    /// "now": then only the start handle is shown and the end stays pinned.
+    let editableEnd: Bool
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
+    /// Reports when a handle drag begins/ends so the timeline can suspend
+    /// scrolling for its duration (and resume afterwards).
+    let onHandleDragChanged: (Bool) -> Void
     /// Tapping the (already-selected) block opens its details popup.
     let onShowDetails: (UUID) -> Void
 
@@ -782,14 +842,18 @@ private struct EditingOverlay: View {
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
          initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
+         editableEnd: Bool,
          onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void,
+         onHandleDragChanged: @escaping (Bool) -> Void,
          onShowDetails: @escaping (UUID) -> Void) {
         self.entryID = entryID; self.color = color; self.name = name
         self.earliestDay = earliestDay; self.hourHeight = hourHeight
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
         self.lowerBound = lowerBound; self.upperBound = upperBound
-        self.onCommit = onCommit; self.onDismiss = onDismiss; self.onShowDetails = onShowDetails
+        self.editableEnd = editableEnd
+        self.onCommit = onCommit; self.onDismiss = onDismiss
+        self.onHandleDragChanged = onHandleDragChanged; self.onShowDetails = onShowDetails
         _start = State(initialValue: initialStart)
         _end = State(initialValue: initialEnd)
     }
@@ -831,7 +895,10 @@ private struct EditingOverlay: View {
             .onTapGesture { onShowDetails(entryID) }
 
             handle(isTop: true, atY: topY, time: start)
-            handle(isTop: false, atY: botY, time: end)
+            // The live run's end is fixed at "now", so it has no end handle.
+            if editableEnd {
+                handle(isTop: false, atY: botY, time: end)
+            }
         }
     }
 
@@ -862,8 +929,16 @@ private struct EditingOverlay: View {
         // to its delete/reassign popup.
         .gesture(
             DragGesture(minimumDistance: 4)
-                .onChanged { drag(isTop: isTop, dy: $0.translation.height) }
-                .onEnded { _ in dragBase = nil; onCommit(entryID, start, end) }
+                .onChanged { value in
+                    // First movement of the drag: suspend timeline scrolling.
+                    if dragBase == nil { onHandleDragChanged(true) }
+                    drag(isTop: isTop, dy: value.translation.height)
+                }
+                .onEnded { _ in
+                    dragBase = nil
+                    onHandleDragChanged(false)
+                    onCommit(entryID, start, end)
+                }
         )
         .onTapGesture { onShowDetails(entryID) }
         .accessibilityIdentifier(isTop ? "edit-handle-start" : "edit-handle-end")
@@ -921,28 +996,45 @@ private struct BlockDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var entry: TimeEntry? { store.entries.first { $0.id == entryID } }
+    /// True when this popup is for the currently-running run rather than a
+    /// completed entry — deleting it stops the timer, and reassigning changes
+    /// which timer is running.
+    private var isActiveRun: Bool { store.activeRun?.id == entryID }
+    private var currentTimerID: UUID? {
+        entry?.timerID ?? (isActiveRun ? store.activeRun?.timerID : nil)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                TimerPickerView(currentTimerID: entry?.timerID) { timerID in
-                    store.reassignEntry(entryID, toTimer: timerID)
+                TimerPickerView(currentTimerID: currentTimerID) { timerID in
+                    if isActiveRun {
+                        store.reassignActiveRun(toTimer: timerID)
+                    } else {
+                        store.reassignEntry(entryID, toTimer: timerID)
+                    }
                     dismiss()
                 }
 
                 Divider()
                 Button(role: .destructive) {
-                    store.deleteEntry(entryID)
+                    if isActiveRun {
+                        // Delete of the running run = stop the timer and discard
+                        // the run without recording it.
+                        store.discardActiveRun()
+                    } else {
+                        store.deleteEntry(entryID)
+                    }
                     onDeleted()
                     dismiss()
                 } label: {
-                    Label("Delete Entry", systemImage: "trash")
+                    Label(isActiveRun ? "Delete & Stop Timer" : "Delete Entry", systemImage: "trash")
                         .frame(maxWidth: .infinity)
                 }
                 .padding()
                 .accessibilityIdentifier("delete-entry")
             }
-            .navigationTitle("Change Timer")
+            .navigationTitle(isActiveRun ? "Running Timer" : "Change Timer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

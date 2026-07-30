@@ -35,7 +35,13 @@ timer to switch to it, and export your history as CSV to your laptop.
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's
   edge, as if the timer had been switched at that moment. Tap the block again for
   a details popup to **delete** it or **change its timer** (by browsing the same
-  folder UI as the home screen). Tap the dimmed area to finish.
+  folder UI as the home screen). The timeline still scrolls while you're editing
+  (a handle drag suspends scrolling just for its duration); tap the dimmed area to
+  finish.
+- **Edit the running timer** — the in-progress run is editable too: only its
+  **start** is draggable (its end is always "now"), and its details popup can
+  reassign it to another timer or **delete it — which stops the timer** and
+  discards the run.
 - **Add a run by tapping a gap** — tapping blank space between two runs creates a
   run filling that gap (assigned to the previous run's timer) and drops you into
   edit mode to adjust it. Tapping the open-ended past (before the first run) or

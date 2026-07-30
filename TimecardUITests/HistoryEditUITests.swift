@@ -114,12 +114,11 @@ final class HistoryEditUITests: XCTestCase {
         XCTAssertGreaterThan(quick.frame.height, 24, "after zooming, the 1-min run should be a real target")
 
         quick.tap()                                              // select -> edit mode
-        let editingBlock = app.descendants(matching: .any)["editing-block"]
-        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3))
 
-        // The block is short enough that the handles cover it; tapping through
-        // still opens the details popup.
-        editingBlock.tap()
+        // The block is short enough that its handles cover it, so the handle is
+        // what's on top; tapping it (a tap, not a drag) opens the details popup.
+        app.descendants(matching: .any)["edit-handle-start"].tap()
         let deleteButton = app.descendants(matching: .any)["delete-entry"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 3), "details popup should be reachable on a tiny block")
         deleteButton.tap()

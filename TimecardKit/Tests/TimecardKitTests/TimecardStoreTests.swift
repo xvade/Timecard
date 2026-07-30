@@ -391,6 +391,94 @@ final class TimecardStoreTests: XCTestCase {
                        "the running timer bounds the previous entry's end")
     }
 
+    // MARK: Editing the running run
+
+    func testUpdateActiveRunStartMovesStartAndPersists() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let now = epoch.addingTimeInterval(3600)
+        let before = storage.saveCount
+
+        let newStart = epoch.addingTimeInterval(600)      // 10 min later
+        store.updateActiveRunStart(newStart, now: now)
+
+        XCTAssertEqual(store.activeRun?.startedAt, newStart)
+        XCTAssertGreaterThan(storage.saveCount, before, "editing the running start persists")
+    }
+
+    func testUpdateActiveRunStartPreservesIdentity() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let id = store.activeRun?.id
+        store.updateActiveRunStart(epoch.addingTimeInterval(60), now: epoch.addingTimeInterval(3600))
+        XCTAssertEqual(store.activeRun?.id, id, "the run keeps its id across a start edit")
+    }
+
+    func testUpdateActiveRunStartClampsToPreviousRunEnd() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        store.stopTimer(at: epoch.addingTimeInterval(600))            // entry ends at +600
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200)) // running, starts at +1200
+
+        // Try to drag the start back before the previous run's end.
+        store.updateActiveRunStart(epoch.addingTimeInterval(120), now: epoch.addingTimeInterval(3600))
+        XCTAssertEqual(store.activeRun?.startedAt, epoch.addingTimeInterval(600),
+                       "start clamps to the previous run's end")
+    }
+
+    func testUpdateActiveRunStartClampsToNowMinusMinimum() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let now = epoch.addingTimeInterval(3600)
+
+        // Try to drag the start past "now" — it must stay at least a minute back.
+        store.updateActiveRunStart(now.addingTimeInterval(120), now: now)
+        XCTAssertEqual(store.activeRun?.startedAt, now.addingTimeInterval(-60),
+                       "start can't come within a minute of now")
+    }
+
+    func testDiscardActiveRunStopsWithoutRecording() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        advance(by: 600)                                   // well over the minimum
+
+        store.discardActiveRun()
+
+        XCTAssertNil(store.activeRun, "the timer is stopped")
+        XCTAssertTrue(store.entries.isEmpty, "the run is discarded, not recorded")
+    }
+
+    func testDiscardActiveRunWhenIdleIsNoOp() {
+        let before = storage.saveCount
+        store.discardActiveRun()
+        XCTAssertEqual(storage.saveCount, before)
+    }
+
+    func testReassignActiveRunChangesTimerKeepingStart() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id, at: epoch)
+        let id = store.activeRun?.id
+
+        store.reassignActiveRun(toTimer: email.id)
+
+        XCTAssertEqual(store.activeRun?.timerID, email.id)
+        XCTAssertEqual(store.activeRun?.timerName, "Email")
+        XCTAssertEqual(store.activeRun?.startedAt, epoch, "reassign keeps the start time")
+        XCTAssertEqual(store.activeRun?.id, id, "reassign keeps the run's id")
+    }
+
+    func testNeighborBoundsForActiveRunLowerIsPreviousEnd() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200))
+
+        let bounds = store.neighborBoundsForActiveRun()
+        XCTAssertEqual(bounds.lower, epoch.addingTimeInterval(600),
+                       "lower bound is the previous run's end")
+        XCTAssertNil(bounds.upper, "the running run has no upper neighbor — its end is now")
+    }
+
     func testRestoreReplacesAllStateAndPersists() {
         // Start from some existing, running state.
         let old = store.addTimer(name: "Old Timer")
