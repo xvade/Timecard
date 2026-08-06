@@ -42,6 +42,22 @@ NAMESPACE = uuid.UUID("6f1c0a2e-0b3d-4a5e-9c7f-1a2b3c4d5e6f")
 # than an activity. They are detected structurally (a course code contains an
 # underscore, e.g. EE_598C / CSE_312 / MATH_335) so new courses need no edit.
 
+# Timecard uses spaces (never underscores) in timer names, so every derived
+# suffix is normalized `_` -> ` ` (e.g. CSE_351 -> "CSE 351", time_in_lab ->
+# "time in lab"). That alone re-merges course codes with the app's convention.
+
+# A generated name that means the same thing as an existing app timer but reads
+# differently: rewrite it to the app's canonical name so it reuses that timer.
+RENAME = {
+    "research/time in lab": "research/in lab",
+}
+
+# Where the *existing* app name is misspelled, we keep the correct spelling in
+# the output but still merge onto the existing timer by borrowing its id.
+ID_ALIAS = {
+    "maintain/hygiene": "maintain/hygene",  # existing app timer is misspelled
+}
+
 
 def split_tags(raw: str) -> list[str]:
     """Toggl stores tags as a comma-separated string; '-' means none."""
@@ -98,6 +114,12 @@ def timer_name(project: str, tags: list[str]) -> str:
     return f"{project}/{suffixes[0]}"
 
 
+def canonical_name(name: str) -> str:
+    """Normalize a derived name to Timecard's convention and merge aliases."""
+    name = name.replace("_", " ")            # app uses spaces, not underscores
+    return RENAME.get(name, name)            # merge onto an existing app timer
+
+
 def to_iso(date_str: str, time_str: str) -> tuple[str, datetime]:
     """Combine a Toggl date + time into a Pacific-stamped ISO 8601 string."""
     naive = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S")
@@ -119,9 +141,17 @@ def load_existing_ids(path: str | None) -> dict[str, str]:
 
 
 def id_for(name: str, existing: dict[str, str]) -> str:
-    """Reuse an existing timer id for this name, else mint a stable one."""
+    """Reuse an existing timer id for this name, else mint a stable one.
+
+    Merge order: an exact name match reuses that timer's id; otherwise a known
+    misspelled counterpart (``ID_ALIAS``) lends its id so the run still merges;
+    otherwise a stable uuid5 is minted from the name.
+    """
     if name in existing:
         return existing[name]
+    alias = ID_ALIAS.get(name)
+    if alias and alias in existing:
+        return existing[alias]
     return str(uuid.uuid5(NAMESPACE, name)).upper()
 
 
@@ -130,7 +160,7 @@ def convert(toggl_path: str, existing_path: str | None):
     records = []
     with open(toggl_path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
-            name = timer_name(row["Project"], split_tags(row["Tags"]))
+            name = canonical_name(timer_name(row["Project"], split_tags(row["Tags"])))
             started, start_dt = to_iso(row["Start date"], row["Start time"])
             stopped, stop_dt = to_iso(row["Stop date"], row["Stop time"])
             duration = int((stop_dt - start_dt).total_seconds())
@@ -178,7 +208,8 @@ def main(argv=None):
 
     records = convert(args.toggl, args.existing)
     write_csv(records, args.out)
-    reused = sum(1 for r in records if r["timer_name"] in load_existing_ids(args.existing))
+    existing_ids = set(load_existing_ids(args.existing).values())
+    reused = sum(1 for r in records if r["timer_id"] in existing_ids)
     names = sorted({r["timer_name"] for r in records})
     print(f"Converted {len(records)} rows -> {args.out}")
     print(f"{len(names)} distinct timers ({reused} rows reuse existing timer ids)")
