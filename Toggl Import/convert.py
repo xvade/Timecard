@@ -50,6 +50,7 @@ NAMESPACE = uuid.UUID("6f1c0a2e-0b3d-4a5e-9c7f-1a2b3c4d5e6f")
 # differently: rewrite it to the app's canonical name so it reuses that timer.
 RENAME = {
     "research/time in lab": "research/in lab",
+    "social": "social/friends",  # bare social is the app's social/friends timer
 }
 
 # Where the *existing* app name is misspelled, we keep the correct spelling in
@@ -128,9 +129,21 @@ def to_iso(date_str: str, time_str: str) -> tuple[str, datetime]:
 
 
 def load_existing_ids(path: str | None) -> dict[str, str]:
-    """Map existing Timecard timer_name -> timer_id, for id reuse."""
+    """Map existing Timecard timer_name -> timer_id, for id reuse.
+
+    Accepts either a Timecard CSV export or a JSON backup. The JSON backup is
+    the authoritative current state (a CSV export can be staler), so prefer it.
+    """
     ids: dict[str, str] = {}
     if not path or not os.path.exists(path):
+        return ids
+    if path.lower().endswith(".json"):
+        import json
+        with open(path, encoding="utf-8") as f:
+            for timer in json.load(f).get("timers", []):
+                name, tid = timer.get("name"), timer.get("id")
+                if name and tid:
+                    ids.setdefault(name, tid)
         return ids
     with open(path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
@@ -191,8 +204,12 @@ def write_csv(records, out_path: str):
 def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     default_toggl = next(iter(sorted(glob.glob(os.path.join(here, "TogglTrack_*.csv")))), None)
+    # Prefer the live JSON backup (authoritative current state) for id reuse;
+    # fall back to a CSV export if no backup is alongside this script.
     default_existing = next(
-        iter(sorted(glob.glob(os.path.join(here, "..", "Data", "Timecard-*.csv")))), None
+        iter(sorted(glob.glob(os.path.join(here, "Timecard-Backup.json")))
+             + sorted(glob.glob(os.path.join(here, "..", "Data", "Timecard-*.csv")))),
+        None,
     )
 
     p = argparse.ArgumentParser(description="Convert a Toggl report to a Timecard import CSV.")
