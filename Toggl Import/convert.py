@@ -30,7 +30,7 @@ import glob
 import os
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -122,10 +122,18 @@ def canonical_name(name: str) -> str:
 
 
 def to_iso(date_str: str, time_str: str) -> tuple[str, datetime]:
-    """Combine a Toggl date + time into a Pacific-stamped ISO 8601 string."""
+    """Combine a Toggl local date + time into (Pacific ISO 8601 string, UTC dt).
+
+    The string keeps the per-date Pacific offset (-08:00 / -07:00) for display;
+    the returned datetime is normalized to UTC so that all downstream math
+    (durations, overlap comparisons) uses true instants. This avoids a datetime
+    trap: subtracting two aware datetimes that share the *same* ZoneInfo object
+    ignores the zone and uses naive wall-clock, which is wrong by an hour across
+    a DST change.
+    """
     naive = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S")
-    aware = naive.replace(tzinfo=PACIFIC)
-    return aware.isoformat(), aware
+    pacific = naive.replace(tzinfo=PACIFIC)
+    return pacific.isoformat(), pacific.astimezone(timezone.utc)
 
 
 def load_existing_ids(path: str | None) -> dict[str, str]:
@@ -168,6 +176,44 @@ def id_for(name: str, existing: dict[str, str]) -> str:
     return str(uuid.uuid5(NAMESPACE, name)).upper()
 
 
+def resolve_overlaps(records):
+    """Make runs non-overlapping, as Timecard requires (Toggl allowed overlaps).
+
+    Walking oldest-first, each run's start is pushed forward to the latest stop
+    seen so far, so no run begins before an earlier one has finished. Comparing
+    against the running high-water mark (not merely the immediately preceding
+    run) means a run nested inside an earlier, longer one can't slip a fresh
+    overlap back in. A run left with no non-overlapping time (start reaches its
+    own stop) is dropped — its span was already fully covered.
+
+    Runs with no positive duration are also dropped: some Toggl entries are
+    already zero-length (start == stop), and a run can be pushed down to zero
+    when it was fully covered. Timecard can't represent either.
+
+    Expects `records` sorted by `_start`. Returns (kept, adjusted, dropped),
+    where `dropped` counts every run removed (zero-length or fully covered).
+    """
+    kept, adjusted, dropped = [], 0, 0
+    high_water = None  # latest stop of any kept run
+    for r in records:
+        start, stop = r["_start"], r["_stop"]
+        if start >= stop:  # zero-length / malformed in the source
+            dropped += 1
+            continue
+        if high_water is not None and start < high_water:
+            start = high_water
+            if start >= stop:  # fully covered by an earlier run
+                dropped += 1
+                continue
+            r["_start"] = start
+            r["started_at"] = start.astimezone(PACIFIC).isoformat()  # UTC -> display
+            r["duration_seconds"] = int((stop - start).total_seconds())
+            adjusted += 1
+        high_water = stop if high_water is None else max(high_water, stop)
+        kept.append(r)
+    return kept, adjusted, dropped
+
+
 def convert(toggl_path: str, existing_path: str | None):
     existing = load_existing_ids(existing_path)
     records = []
@@ -185,11 +231,13 @@ def convert(toggl_path: str, existing_path: str | None):
                     "stopped_at": stopped,
                     "duration_seconds": duration,
                     "_start": start_dt,
+                    "_stop": stop_dt,
                 }
             )
     # Timecard exports run oldest-first; Toggl is newest-first, so sort.
     records.sort(key=lambda r: r["_start"])
-    return records
+    records, adjusted, dropped = resolve_overlaps(records)
+    return records, adjusted, dropped
 
 
 def write_csv(records, out_path: str):
@@ -223,13 +271,14 @@ def main(argv=None):
     if not args.toggl or not os.path.exists(args.toggl):
         p.error("no Toggl report found; pass one explicitly")
 
-    records = convert(args.toggl, args.existing)
+    records, adjusted, dropped = convert(args.toggl, args.existing)
     write_csv(records, args.out)
     existing_ids = set(load_existing_ids(args.existing).values())
     reused = sum(1 for r in records if r["timer_id"] in existing_ids)
     names = sorted({r["timer_name"] for r in records})
     print(f"Converted {len(records)} rows -> {args.out}")
     print(f"{len(names)} distinct timers ({reused} rows reuse existing timer ids)")
+    print(f"overlaps resolved: {adjusted} starts pushed forward, {dropped} zero-length/covered runs dropped")
     return 0
 
 
