@@ -137,14 +137,38 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 1, "a full minute is kept (only shorter is dropped)")
     }
 
-    func testSwitchingAwayFromSubMinuteRunDiscardsIt() {
+    func testSwitchingAwayFromSubMinuteRunCarriesTimeToNewTimer() {
         let work = store.addTimer(name: "Work")
         let email = store.addTimer(name: "Email")
         store.startTimer(work.id)
         advance(by: 20)              // quickly tapped the wrong timer
         store.startTimer(email.id)
-        XCTAssertTrue(store.entries.isEmpty, "the mistaken sub-minute run isn't recorded")
+        XCTAssertTrue(store.entries.isEmpty, "the short run isn't recorded on its own")
         XCTAssertEqual(store.activeRun?.timerID, email.id)
+        XCTAssertEqual(store.activeRun?.startedAt, epoch,
+                       "the new run inherits the short run's start (its 20s carry over)")
+    }
+
+    func testCarriedTimeIsIncludedWhenTheNewRunIsRecorded() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id)
+        advance(by: 20)              // 20s on Work, under a minute
+        store.startTimer(email.id)   // Email inherits Work's start
+        advance(by: 50)              // Email runs another 50s
+        store.stopTimer()
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].timerID, email.id)
+        XCTAssertEqual(store.entries[0].duration, 70, "Work's 20s carried onto Email's 50s")
+    }
+
+    func testSwitchingAwayFromSubMinuteRunWithNoNewTimerStillDiscards() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 20)
+        store.stopTimer()            // plain stop, nothing to carry into
+        XCTAssertNil(store.activeRun)
+        XCTAssertTrue(store.entries.isEmpty, "a short run with no successor is still dropped")
     }
 
     func testStopWhenIdleIsNoOp() {

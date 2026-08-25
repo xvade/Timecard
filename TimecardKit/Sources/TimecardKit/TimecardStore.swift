@@ -119,14 +119,21 @@ public final class TimecardStore: ObservableObject {
     /// Tapping the timer that is already running "restarts" it: the in-progress
     /// run is recorded and a brand-new run begins immediately. Unknown ids are
     /// ignored.
+    ///
+    /// A run too short to record on its own (under ``minimumRecordedDuration``)
+    /// isn't discarded when another timer is started right after it: its elapsed
+    /// time rolls into the new run, which inherits the short run's start time. (On
+    /// a plain ``stopTimer(at:)`` there's nothing to carry into, so the short run
+    /// is still dropped.)
     public func startTimer(_ id: UUID, at date: Date? = nil) {
         guard let timer = data.timers.first(where: { $0.id == id }) else { return }
         let timestamp = date ?? now()
+        let carriedStart = carryOverStart(before: timestamp)
         recordActiveRun(stoppedAt: timestamp)
         data.activeRun = ActiveRun(
             timerID: timer.id,
             timerName: timer.name,
-            startedAt: timestamp
+            startedAt: carriedStart ?? timestamp
         )
         persist()
     }
@@ -156,6 +163,19 @@ public final class TimecardStore: ObservableObject {
             data.entries.append(run.makeEntry(stoppedAt: stop))
         }
         data.activeRun = nil
+    }
+
+    /// The start time the next run should inherit from the run being stopped, or
+    /// nil when there's nothing to carry over. A run under
+    /// ``minimumRecordedDuration`` is never recorded on its own; rather than lose
+    /// that time when the user immediately starts another timer, the new run
+    /// absorbs it by adopting the short run's start. Mirrors the duration test in
+    /// ``recordActiveRun(stoppedAt:)`` so the two agree on the boundary.
+    private func carryOverStart(before date: Date) -> Date? {
+        guard let run = data.activeRun else { return nil }
+        let stop = max(date, run.startedAt)
+        guard stop.timeIntervalSince(run.startedAt) < Self.minimumRecordedDuration else { return nil }
+        return run.startedAt
     }
 
     // MARK: Editing timers
