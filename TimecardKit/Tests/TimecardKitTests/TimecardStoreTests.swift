@@ -236,6 +236,40 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.activeRun?.timerID, work.id)
     }
 
+    func testReloadPicksUpChangesWrittenByAnotherStore() {
+        // Two stores over the same storage stand in for the app and an App
+        // Intent running in a separate process against the same file.
+        let work = store.addTimer(name: "Work")
+        let intentSideStore = TimecardStore(storage: storage, now: { self.clock })
+
+        // The "intent" starts a timer; the app's in-memory copy is now stale.
+        intentSideStore.startTimer(work.id)
+        XCTAssertNil(store.activeRun)
+
+        // Reloading on foreground reconciles it from disk.
+        store.reload()
+        XCTAssertEqual(store.activeRun?.timerID, work.id)
+
+        // And a stop written elsewhere is likewise picked up.
+        intentSideStore.stopTimer(at: clock.addingTimeInterval(120))
+        store.reload()
+        XCTAssertNil(store.activeRun)
+    }
+
+    func testReloadLeavesStateIntactWhenStorageFails() {
+        let work = TimerDefinition(name: "Work")
+        let flaky = FlakyTimecardStorage(TimecardData(timers: [work]))
+        let s = TimecardStore(storage: flaky, now: { self.clock })
+        s.startTimer(work.id)
+        XCTAssertEqual(s.activeRun?.timerID, work.id)
+
+        // A failed load must not wipe the live in-memory state.
+        flaky.failLoads = true
+        s.reload()
+        XCTAssertEqual(s.activeRun?.timerID, work.id, "state is preserved when load throws")
+        XCTAssertNotNil(s.lastSaveError, "the failure is surfaced")
+    }
+
     func testAutosaveWritesCurrentState() {
         let work = store.addTimer(name: "Work")
         store.startTimer(work.id)
@@ -522,4 +556,20 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertNil(store.activeRun, "restored snapshot had no running timer")
         XCTAssertEqual(storage.stored.timers.map(\.name), ["Work"], "restore is persisted")
     }
+}
+
+/// In-memory storage whose `load()` can be flipped to throw, so tests can drive
+/// ``TimecardStore/reload()``'s failure path after a successful initial load.
+private final class FlakyTimecardStorage: TimecardStorage {
+    private(set) var stored: TimecardData
+    var failLoads = false
+
+    init(_ initial: TimecardData) { stored = initial }
+
+    func load() throws -> TimecardData {
+        if failLoads { throw CocoaError(.fileReadCorruptFile) }
+        return stored
+    }
+
+    func save(_ data: TimecardData) throws { stored = data }
 }

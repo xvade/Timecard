@@ -218,6 +218,24 @@ public final class TimecardStore: ObservableObject {
         persist()
     }
 
+    /// Re-reads state from storage, replacing the in-memory copy.
+    ///
+    /// The app calls this when it returns to the foreground so that any change
+    /// an App Intent persisted while a separate app process was suspended is
+    /// picked up (see the intents that drive Shortcuts/Siri). It's safe to call
+    /// anytime: every mutation already persists immediately, so the on-disk copy
+    /// is the authority and never lags the in-memory state. A load failure is
+    /// surfaced via ``lastSaveError`` and leaves the current state untouched.
+    public func reload() {
+        do {
+            data = try storage.load()
+        } catch {
+            lastSaveError = error
+            return
+        }
+        migrateGroupColorsIfNeeded()
+    }
+
     // MARK: Colors (per top-level group)
 
     /// The color of a top-level group (a top-level folder name or a root timer's

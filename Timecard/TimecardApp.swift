@@ -18,21 +18,10 @@ struct TimecardApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // UI tests launch with deterministic, in-memory data (no disk, no
-        // backups) so gesture tests like history pinch-zoom are reproducible.
-        if UITestSupport.isRunning {
-            _store = StateObject(wrappedValue: TimecardStore(
-                storage: InMemoryTimecardStorage(initial: UITestSupport.seed())
-            ))
-        } else {
-            _store = StateObject(wrappedValue: TimecardStore(
-                storage: FileTimecardStorage.documentsStore(),
-                backupWriter: CompositeBackupWriter([
-                    CSVFileBackupWriter.documentsBackup(),
-                    JSONFileBackupWriter.documentsBackup(),
-                ])
-            ))
-        }
+        // One store for the app and its App Intents alike (see ``AppStore``), so
+        // a timer started from Shortcuts and one started in the UI act on the
+        // same in-memory state.
+        _store = StateObject(wrappedValue: AppStore.shared)
     }
 
     var body: some Scene {
@@ -45,9 +34,13 @@ struct TimecardApp: App {
                 .task { store.backupNow() }
         }
         .onChange(of: scenePhase) { _, phase in
-            // Persist whenever we leave the foreground (backgrounded or about to
-            // be suspended/terminated) so the latest state is always on disk.
-            if phase != .active {
+            if phase == .active {
+                // Returning to the foreground: pick up anything an App Intent
+                // may have written to disk while this process was suspended.
+                store.reload()
+            } else {
+                // Leaving the foreground (backgrounded or about to be
+                // suspended/terminated): flush the latest state to disk.
                 store.autosave()
             }
         }
