@@ -1,0 +1,88 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Timecard is a single-tasking iOS 17+ time tracker (SwiftUI). `README.md` is the
+detailed feature spec and design-notes doc. Keep it in sync when behavior changes.
+
+## Commands
+
+```sh
+# Unit tests (TimecardKit; runs on the macOS host, no simulator needed — fastest loop)
+cd TimecardKit && swift test
+swift test --filter TimecardStoreTests                 # one test class
+swift test --filter TimecardStoreTests/testSomething   # one test
+
+# Build the app / run UI tests (simulator required)
+xcodebuild build -scheme Timecard -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test  -scheme Timecard -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test  -scheme Timecard -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -only-testing:TimecardUITests/HistoryZoomUITests     # one UI test class (append /testName for one test)
+```
+
+There is no linter or formatter configured.
+
+## Architecture
+
+There are two layers, and the split between them is strict:
+
+- **`TimecardKit/`**: a local Swift package that holds the whole model and every rule, with no
+  UI. `TimecardStore` (an `ObservableObject`) is the single source of truth: views and intents
+  call its methods and never mutate `TimecardData` directly. Each mutation ends in `persist()`,
+  which saves through a `TimecardStorage` protocol (file-backed or in-memory) and then runs the
+  injected `BackupWriter`s. The store takes an injectable `now` clock, so all timing rules are
+  unit-tested deterministically. Put new behavior here, with tests, and not in views.
+- **`Timecard/`**: the SwiftUI app target, kept as a thin view layer.
+  - `AppStore.shared` is the one store instance. The UI (`TimecardApp`) and the App Intents
+    (`TimecardIntents.swift`, for Shortcuts and Siri) share it. The app calls `store.reload()`
+    on returning to the foreground, to pick up changes an intent wrote while the app was
+    suspended.
+  - `HistoryView` is the most complex file. It is a calendar-style timeline built on a
+    `UIScrollView` wrapper (not a SwiftUI `ScrollView`), so pinch-zoom can drive the scroll
+    offset every frame. Its layout math lives in `TimecardKit/HistoryLayout.swift`.
+  - `UITestSupport`: launching with env `UITEST=1` swaps in an in-memory store seeded with
+    fixed data. The UI tests depend on the specific runs in `seed()` (for example the
+    `event-Focus` block, the 1-minute "Quick" run, and the run that crosses midnight).
+    Changing the seed can break those tests.
+
+Core model invariants (see `Models.swift` and `TimerPath.swift`):
+
+- **Stable IDs**: a timer's `UUID` never changes. Runs (`TimeEntry`) reference `timerID`
+  and also snapshot `timerName` at record time.
+- **Folders are derived, not stored**: a timer's `name` is its full path
+  (`Work/Meetings/Standup`), and folders are computed from these paths. Display order is
+  just the order of the `timers` array. `moveItems(inFolder:)` permutes only the slots a
+  folder occupies.
+- **Color belongs to a top-level group**: the color lives in `topLevelColors`, keyed by
+  the first path component. Look it up with `store.color(for:)`. The per-timer `color`
+  field is legacy and is used only for migration.
+- **Runs never overlap**: only one timer runs at a time. Edits clamp to neighboring runs
+  (`neighborBounds`).
+- **Sub-minute runs** (`minimumRecordedDuration` = 60s): `stopTimer` drops them.
+  `startTimer` carries the short run's start time into the next run instead.
+- **Storage is forward-compatible**: the JSON has a `schemaVersion`, and decoding tolerates
+  missing fields. Add new fields as optional rather than writing a migration. Dates are
+  encoded as seconds since the Cocoa reference date (2001-01-01 UTC).
+
+## Gotchas
+
+- `Timecard.xcodeproj` lists its files explicitly; it does **not** use synchronized folder
+  groups. A new `.swift` file in `Timecard/` or `TimecardUITests/` must be added to
+  `project.pbxproj` (file reference, group, and build phase), or it won't compile into the
+  target. Files in the `TimecardKit` package are picked up automatically.
+- `TimecardKit` also declares macOS 13 only so that `swift test` can run on the host. Don't
+  use iOS-only APIs in the package.
+
+## Toggl Import/
+
+These are one-off Python scripts for migrating the user's Toggl Track history. They are not
+part of the app.
+
+- `convert.py` turns a Toggl detailed-report CSV into Timecard's CSV row shape. It maps
+  Toggl project+tags to timer paths, reuses the IDs of existing timers, and resolves
+  Toggl's overlapping entries.
+- `make_backup.py` merges that output into a live `Timecard-Backup.json` to produce a
+  restorable `Timecard-Restore.json`.
+
+The data files in that folder are the user's personal exports and are deliberately left
+untracked. Don't commit them.
