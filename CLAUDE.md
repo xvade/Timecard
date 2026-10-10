@@ -44,6 +44,11 @@ There are two layers, and the split between them is strict:
     fixed data. The UI tests depend on the specific runs in `seed()` (for example the
     `event-Focus` block, the 1-minute "Quick" run, and the run that crosses midnight).
     Changing the seed can break those tests.
+  - `LocationTracker.shared` handles background location (`CLLocationManager`, started from
+    `TimecardApp.init`, and inert under `UITEST=1`). It sits outside `TimecardStore`
+    entirely: samples are appended straight to `Timecard-Locations.csv` through
+    `TimecardKit/LocationLog.swift`, and its settings live in `UserDefaults`, not
+    `TimecardData`.
 
 Core model invariants (see `Models.swift` and `TimerPath.swift`):
 

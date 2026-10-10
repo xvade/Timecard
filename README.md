@@ -75,6 +75,11 @@ timer to switch to it, and export your history as CSV to your laptop.
   home screen and tap Edit there.
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
+- **Location tracking** — records your position constantly in the background
+  (time, longitude, latitude) to its own CSV, shared with a separate **Share
+  Locations CSV…** button. **Settings** (in the top-right menu) turns it on/off
+  and sets how often a position is recorded, from every 15 seconds to hourly
+  (default: every minute). See below.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
   and a full JSON snapshot in the app's Documents folder, exposed to the Files
   app and Finder. A **Restore from Backup…** action reloads a snapshot (with a
@@ -109,6 +114,8 @@ Timecard/
 │   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
 │   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
+│   ├── LocationTracker.swift  #   Background CLLocationManager -> location log
+│   ├── SettingsView.swift     #   Location on/off + recording frequency
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 ├── TimecardUITests/           # XCUITests for history gestures (zoom, edit, midnight runs)
 ├── Toggl Import/              # One-off Python scripts migrating Toggl Track history in
@@ -123,6 +130,7 @@ Timecard/
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
     │   ├── BackupWriter.swift #   Auto-backup: CSV history + full JSON snapshot
+    │   ├── LocationLog.swift  #   Location CSV format, append-only log, sampling throttle
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -180,6 +188,30 @@ if a timer is renamed or moved between folders, while `timer_name` is the path a
 the moment each run was recorded. Only **completed** runs are exported — a timer
 still running has no stop time. Stop (or switch) the timer before exporting to
 include the latest run.
+
+## Location tracking
+
+Location is tracked continuously in the background (the `location` background
+mode, never auto-paused), and one position is kept per **recording interval** set
+in Settings. Each kept position is appended to **`Timecard-Locations.csv`** in the
+app's Documents folder, which is both the storage and the export. **Share
+Locations CSV…** shares a timestamped copy. Columns:
+
+| Column      | Example                     | Notes                              |
+|-------------|-----------------------------|------------------------------------|
+| `time`      | `2026-06-05T09:00:00-07:00` | ISO 8601, local time with offset   |
+| `longitude` | `-122.301234`               | decimal degrees, 6 places (~0.1 m) |
+| `latitude`  | `47.654321`                 | decimal degrees, 6 places (~0.1 m) |
+
+- **Permission:** the app asks on first launch. With **Always**, tracking also
+  resumes on its own if iOS terminates the app (significant-change monitoring
+  relaunches it). With **While Using**, it keeps recording in the background,
+  with a blue status-bar indicator, but stops if the app is closed.
+- **Battery:** GPS stays on the whole time, whatever the interval, so expect a
+  noticeable battery cost. The interval controls how much is *recorded*, not how
+  often the hardware wakes up.
+- **Not in the JSON backup:** location history lives only in its CSV, so
+  **Restore from Backup…** neither restores nor clears it.
 
 ## Automatic backups
 

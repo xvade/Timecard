@@ -26,14 +26,19 @@ struct ContentView: View {
 /// 2. A grid of user-defined timer buttons (empty to start with).
 /// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
 ///
-/// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
+/// The toolbar hosts **Edit** (manage timers) and a **Data** menu (share the
+/// runs or locations CSV, back up / restore, Settings).
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
+    /// Background location recording; drives the locations export and Settings.
+    @ObservedObject private var locationTracker = LocationTracker.shared
     /// Foreground/background transitions, used to reset browsing to the root.
     @Environment(\.scenePhase) private var scenePhase
 
     /// Presents the timer-management sheet.
     @State private var isEditing = false
+    /// Presents the Settings sheet.
+    @State private var isShowingSettings = false
     /// The staged CSV file to share, if any. Non-nil drives the share sheet.
     @State private var exportDocument: ExportDocument?
     /// Drives the "backup saved" confirmation after a manual backup.
@@ -106,6 +111,12 @@ struct HomeView: View {
                         // Nothing to share until a run has completed.
                         .disabled(store.entries.isEmpty)
 
+                        Button(action: prepareLocationExport) {
+                            Label("Share Locations CSV…", systemImage: "location")
+                        }
+                        // Nothing to share until a position has been recorded.
+                        .disabled(!locationTracker.hasSamples)
+
                         Button(action: backUpNow) {
                             Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
                         }
@@ -119,6 +130,14 @@ struct HomeView: View {
                         } label: {
                             Label("Restore from Backup…", systemImage: "arrow.down.doc")
                         }
+
+                        Divider()
+
+                        Button {
+                            isShowingSettings = true
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
                     } label: {
                         Label("Data", systemImage: "ellipsis.circle")
                     }
@@ -129,6 +148,9 @@ struct HomeView: View {
                 // pre-seeds new timers into exactly this folder.
                 EditTimersView(folder: browsePath)
                     .environmentObject(store)
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView(tracker: locationTracker)
             }
             .sheet(item: $exportDocument) { document in
                 ShareSheet(items: [document.url])
@@ -428,6 +450,20 @@ struct HomeView: View {
         } catch {
             // Export is best-effort; the underlying data is untouched on failure.
             // A production app could surface an alert here.
+        }
+    }
+
+    /// Copies the location log to a timestamped CSV in the temp directory and
+    /// triggers the share sheet. Separate from the runs export: a different file
+    /// with its own columns (time, longitude, latitude).
+    private func prepareLocationExport() {
+        let filename = "Timecard-Locations-\(Self.fileTimestamp.string(from: Date())).csv"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        do {
+            try locationTracker.log.exportCopy(to: url)
+            exportDocument = ExportDocument(url: url)
+        } catch {
+            // Best-effort, like the runs export; the log itself is untouched.
         }
     }
 

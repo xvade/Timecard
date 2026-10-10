@@ -22,6 +22,9 @@ struct TimecardApp: App {
         // a timer started from Shortcuts and one started in the UI act on the
         // same in-memory state.
         _store = StateObject(wrappedValue: AppStore.shared)
+        // Resume background location tracking on every launch, including a
+        // background relaunch triggered by significant-change monitoring.
+        LocationTracker.shared.start()
     }
 
     var body: some Scene {

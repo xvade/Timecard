@@ -22,6 +22,8 @@
 		AA0000000000000000000057 /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000056 /* UITestSupport.swift */; };
 		AA0000000000000000000061 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000060 /* AppStore.swift */; };
 		AA0000000000000000000063 /* TimecardIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000062 /* TimecardIntents.swift */; };
+		AA0000000000000000000065 /* LocationTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000064 /* LocationTracker.swift */; };
+		AA0000000000000000000067 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000066 /* SettingsView.swift */; };
 		BB0000000000000000000012 /* HistoryZoomUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* HistoryZoomUITests.swift */; };
 		BB0000000000000000000014 /* HistoryEditUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* HistoryEditUITests.swift */; };
 		BB0000000000000000000016 /* EditTimersUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* EditTimersUITests.swift */; };
@@ -55,6 +57,8 @@
 		AA0000000000000000000056 /* UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSupport.swift; sourceTree = "<group>"; };
 		AA0000000000000000000060 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		AA0000000000000000000062 /* TimecardIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimecardIntents.swift; sourceTree = "<group>"; };
+		AA0000000000000000000064 /* LocationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTracker.swift; sourceTree = "<group>"; };
+		AA0000000000000000000066 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000010 /* TimecardUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimecardUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000000000000000000011 /* HistoryZoomUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryZoomUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000013 /* HistoryEditUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryEditUITests.swift; sourceTree = "<group>"; };
@@ -116,6 +120,8 @@
 				AA0000000000000000000056 /* UITestSupport.swift */,
 				AA0000000000000000000060 /* AppStore.swift */,
 				AA0000000000000000000062 /* TimecardIntents.swift */,
+				AA0000000000000000000064 /* LocationTracker.swift */,
+				AA0000000000000000000066 /* SettingsView.swift */,
 				AA000000000000000000004E /* Assets.xcassets */,
 			);
 			path = Timecard;
@@ -243,6 +249,8 @@
 				AA0000000000000000000057 /* UITestSupport.swift in Sources */,
 				AA0000000000000000000061 /* AppStore.swift in Sources */,
 				AA0000000000000000000063 /* TimecardIntents.swift in Sources */,
+				AA0000000000000000000065 /* LocationTracker.swift in Sources */,
+				AA0000000000000000000067 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
