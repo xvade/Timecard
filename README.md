@@ -82,6 +82,11 @@ timer to switch to it, and export your history as CSV to your laptop.
 - **Durable** — state is saved on every change, when the app backgrounds, and on
   a 5-minute safety-net timer while running. An in-progress timer resumes
   automatically if the app is relaunched.
+- **Shortcuts & Siri** — **Start Timer** (pick which one), **Stop Timer**, and
+  **Current Timer** actions, available in the Shortcuts app and by voice with no
+  setup (e.g. "Start Standup in Timecard", "What's running in Timecard").
+  Starting a timer this way behaves exactly like tapping its button, and the app
+  picks up the change when it next comes to the foreground.
 - **Light & dark mode** — follows the system appearance automatically (the UI is
   built entirely from semantic system colors).
 
@@ -105,6 +110,9 @@ Timecard/
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
 │   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
 │   └── Assets.xcassets        #   App icon + accent color placeholders
+├── TimecardUITests/           # XCUITests for history gestures (zoom, edit, midnight runs)
+├── Toggl Import/              # One-off Python scripts migrating Toggl Track history in
+│                              #   (convert.py → import CSV; make_backup.py → restorable JSON)
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
