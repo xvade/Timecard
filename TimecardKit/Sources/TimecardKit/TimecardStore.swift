@@ -191,13 +191,17 @@ public final class TimecardStore: ObservableObject {
     ///
     /// The returned timer carries a fresh, stable ``TimerDefinition/id`` that is
     /// preserved across later renames and folder moves.
+    ///
+    /// Paths are unique: if a timer already exists at this path, nothing is added
+    /// (or recolored) and that existing timer is returned instead.
     @discardableResult
     public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
         let path = TimerPath(name)
-        let timer = TimerDefinition(
-            name: path.isEmpty ? "Untitled" : path.rawValue,
-            createdAt: now()
-        )
+        let resolvedName = path.isEmpty ? "Untitled" : path.rawValue
+        if let existing = data.timers.first(where: { $0.path.rawValue == resolvedName }) {
+            return existing
+        }
+        let timer = TimerDefinition(name: resolvedName, createdAt: now())
         data.timers.append(timer)
         if let color {
             data.topLevelColors[timer.topLevelKey] = color
@@ -206,6 +210,15 @@ public final class TimecardStore: ObservableObject {
         }
         persist()
         return timer
+    }
+
+    /// Whether a timer other than `excluding` already exists at `name`'s path.
+    /// Paths are compared after normalization and are case-sensitive, so
+    /// `Work/Standup` and `Personal/Standup` are distinct.
+    public func timerExists(atPath name: String, excluding id: UUID? = nil) -> Bool {
+        let path = TimerPath(name)
+        guard !path.isEmpty else { return false }
+        return data.timers.contains { $0.id != id && $0.path.rawValue == path.rawValue }
     }
 
     /// Replaces the entire state with a restored backup snapshot and persists
@@ -293,9 +306,14 @@ public final class TimecardStore: ObservableObject {
     /// timer's stable `id` is unchanged. If the timer is currently running, the
     /// active run's name is updated too so the header reflects the change. Past
     /// entries keep the name they were recorded under.
-    public func renameTimer(_ id: UUID, to name: String) {
+    ///
+    /// Paths are unique: a rename onto another timer's path is ignored. Returns
+    /// whether the timer now has the requested name.
+    @discardableResult
+    public func renameTimer(_ id: UUID, to name: String) -> Bool {
         let path = TimerPath(name)
-        guard !path.isEmpty, let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
+        guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
+              let index = data.timers.firstIndex(where: { $0.id == id }) else { return false }
         let oldKey = data.timers[index].topLevelKey
         let wasRootOwned = data.timers[index].path.components.count == 1
         data.timers[index].name = path.rawValue
@@ -314,6 +332,7 @@ public final class TimecardStore: ObservableObject {
             }
         }
         persist()
+        return true
     }
 
     /// Renames a folder, re-pathing every timer inside it (and its subfolders)
@@ -323,26 +342,37 @@ public final class TimecardStore: ObservableObject {
     ///
     /// `newName` may itself contain `/` to move the folder deeper. Blank names,
     /// an empty `folderPath`, or a folder that matches nothing are ignored.
-    public func renameFolder(_ folderPath: [String], to newName: String) {
+    ///
+    /// Paths are unique: if any re-pathed timer would land on the path of a timer
+    /// outside the folder (e.g. merging into an existing folder with a same-named
+    /// timer), nothing is renamed. Returns whether the rename happened.
+    @discardableResult
+    public func renameFolder(_ folderPath: [String], to newName: String) -> Bool {
         let oldFolder = TimerPath(components: folderPath).components
         let newLeaf = TimerPath(newName)
-        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return }
+        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return false }
         let newFolder = Array(oldFolder.dropLast()) + newLeaf.components
 
-        var changed = false
+        // The new path for each timer inside the folder (strictly extending it).
+        var rebased: [Int: String] = [:]
         for index in data.timers.indices {
             let comps = data.timers[index].path.components
-            // A timer is *inside* the folder if its path strictly extends it.
             guard comps.count > oldFolder.count,
                   Array(comps.prefix(oldFolder.count)) == oldFolder else { continue }
-            let rebased = (newFolder + comps.dropFirst(oldFolder.count))
+            rebased[index] = (newFolder + comps.dropFirst(oldFolder.count))
                 .joined(separator: TimerPath.separator)
-            data.timers[index].name = rebased
-            if data.activeRun?.timerID == data.timers[index].id {
-                data.activeRun?.timerName = rebased
-            }
-            changed = true
         }
+        let staying = Set(data.timers.indices.filter { rebased[$0] == nil }
+            .map { data.timers[$0].path.rawValue })
+        guard !rebased.values.contains(where: staying.contains) else { return false }
+
+        for (index, path) in rebased {
+            data.timers[index].name = path
+            if data.activeRun?.timerID == data.timers[index].id {
+                data.activeRun?.timerName = path
+            }
+        }
+        let changed = !rebased.isEmpty
         if changed {
             // Renaming a *top-level* folder carries its shared color to the new
             // name (deeper renames don't change the top-level color key).
@@ -353,6 +383,7 @@ public final class TimecardStore: ObservableObject {
             ensureGroupColors()
             persist()
         }
+        return changed
     }
 
     /// Removes the timer with `id`. If it is currently running, its run is

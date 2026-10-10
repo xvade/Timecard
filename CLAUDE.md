@@ -54,6 +54,10 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
 
 - **Stable IDs**: a timer's `UUID` never changes. Runs (`TimeEntry`) reference `timerID`
   and also snapshot `timerName` at record time.
+- **Paths are unique** (normalized, case-sensitive): `addTimer` returns the existing timer
+  rather than duplicating it, `renameTimer`/`renameFolder` refuse a collision and return
+  `false`, and the UI checks `timerExists(atPath:excluding:)` first. Restored or reloaded
+  data is not deduplicated.
 - **Folders are derived, not stored**: a timer's `name` is its full path
   (`Work/Meetings/Standup`), and folders are computed from these paths. Display order is
   just the order of the `timers` array. `moveItems(inFolder:)` permutes only the slots a

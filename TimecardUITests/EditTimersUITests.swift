@@ -56,6 +56,34 @@ final class EditTimersUITests: XCTestCase {
         add(screenshot(app, name: "edit-inside-folder"))
     }
 
+    /// Adding a timer at a path that already exists is blocked with a message;
+    /// the same leaf in a new path is fine.
+    func testAddingDuplicatePathIsBlocked() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let work = app.descendants(matching: .any)["folder-Work"]
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.buttons["Edit"].tap()
+
+        // The add field is pre-filled with "Work/"; "Work/Focus" already exists.
+        let field = app.textFields["Name or Folder/Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("Focus")
+
+        let addButton = app.buttons["Add"]
+        XCTAssertFalse(addButton.isEnabled, "Add is disabled for an existing path")
+        XCTAssertTrue(app.staticTexts["A timer named “Work/Focus” already exists."].exists)
+        add(screenshot(app, name: "edit-duplicate-blocked"))
+
+        field.typeText(" 2")
+        XCTAssertTrue(addButton.isEnabled, "a new path can be added")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

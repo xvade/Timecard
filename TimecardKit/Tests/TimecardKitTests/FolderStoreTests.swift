@@ -90,6 +90,65 @@ final class FolderStoreTests: XCTestCase {
         XCTAssertEqual(timer(t.id)?.name, "Work/Email")
     }
 
+    // MARK: Unique paths
+
+    func testAddingAnExistingPathReturnsTheExistingTimer() {
+        let original = store.addTimer(name: "Work/Email")
+        let again = store.addTimer(name: " Work / Email ", color: TimerColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(again.id, original.id)
+        XCTAssertEqual(store.timers.count, 1)
+        XCTAssertNotEqual(store.topLevelColor("Work"), TimerColor(red: 1, green: 0, blue: 0),
+                          "a rejected add doesn't recolor the group")
+    }
+
+    func testSameLeafInDifferentFoldersIsAllowed() {
+        store.addTimer(name: "Work/Standup")
+        store.addTimer(name: "Personal/Standup")
+        XCTAssertEqual(store.timers.count, 2)
+    }
+
+    func testPathsAreCaseSensitive() {
+        store.addTimer(name: "Work/Email")
+        store.addTimer(name: "work/email")
+        XCTAssertEqual(store.timers.count, 2)
+    }
+
+    func testRenameOntoAnotherTimersPathIsIgnored() {
+        store.addTimer(name: "Work/Email")
+        let other = store.addTimer(name: "Work/Inbox")
+        XCTAssertFalse(store.renameTimer(other.id, to: "Work / Email"))
+        XCTAssertEqual(timer(other.id)?.name, "Work/Inbox")
+    }
+
+    func testRenameToItsOwnPathSucceeds() {
+        let t = store.addTimer(name: "Work/Email")
+        XCTAssertTrue(store.renameTimer(t.id, to: "Work/Email"))
+    }
+
+    func testTimerExistsAtPath() {
+        let t = store.addTimer(name: "Work/Email")
+        XCTAssertTrue(store.timerExists(atPath: "Work / Email"))
+        XCTAssertFalse(store.timerExists(atPath: "Work/Email", excluding: t.id))
+        XCTAssertFalse(store.timerExists(atPath: "Work/Inbox"))
+        XCTAssertFalse(store.timerExists(atPath: "  "))
+    }
+
+    func testRenameFolderThatWouldCollideIsIgnoredEntirely() {
+        let a = store.addTimer(name: "Inbox/Email")
+        let b = store.addTimer(name: "Inbox/Calls")
+        store.addTimer(name: "Work/Email")
+        XCTAssertFalse(store.renameFolder(["Inbox"], to: "Work"))
+        XCTAssertEqual(timer(a.id)?.name, "Inbox/Email")
+        XCTAssertEqual(timer(b.id)?.name, "Inbox/Calls", "no partial rename")
+    }
+
+    func testRenameFolderMergingWithoutCollisionIsAllowed() {
+        let a = store.addTimer(name: "Inbox/Calls")
+        store.addTimer(name: "Work/Email")
+        XCTAssertTrue(store.renameFolder(["Inbox"], to: "Work"))
+        XCTAssertEqual(timer(a.id)?.name, "Work/Calls")
+    }
+
     private func timer(_ id: UUID) -> TimerDefinition? {
         store.timers.first { $0.id == id }
     }

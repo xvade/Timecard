@@ -76,13 +76,20 @@ struct EditTimersView: View {
                          : "Tap Edit, then drag to reorder. Swipe a timer to delete it. Colors are inherited from the folder above.")
                 }
 
-                Section("Add Timer") {
+                Section {
                     HStack {
                         TextField("Name or Folder/Name", text: $newTimerName)
                             .autocorrectionDisabled()
                             .onSubmit(addTimer)
                         Button("Add", action: addTimer)
-                            .disabled(trimmedNewName.isEmpty)
+                            .disabled(trimmedNewName.isEmpty || newNameIsTaken)
+                    }
+                } header: {
+                    Text("Add Timer")
+                } footer: {
+                    if newNameIsTaken {
+                        Text("A timer named “\(TimerPath(newTimerName).rawValue)” already exists.")
+                            .foregroundStyle(.red)
                     }
                 }
             }
@@ -122,6 +129,7 @@ struct EditTimersView: View {
                 timer: timer,
                 color: store.color(for: timer),
                 onRename: { store.renameTimer(timer.id, to: $0) },
+                isTaken: { store.timerExists(atPath: $0, excluding: timer.id) },
                 // A root timer owns its color (keyed by its name); a foldered one
                 // inherits and isn't editable here.
                 onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(timer.name, to: $0) } : nil
@@ -146,8 +154,13 @@ struct EditTimersView: View {
         folder.isEmpty ? "" : folder.joined(separator: "/") + "/"
     }
 
+    /// Whether the add field names a path some timer already has.
+    private var newNameIsTaken: Bool {
+        store.timerExists(atPath: newTimerName)
+    }
+
     private func addTimer() {
-        guard !trimmedNewName.isEmpty else { return }
+        guard !trimmedNewName.isEmpty, !newNameIsTaken else { return }
         store.addTimer(name: trimmedNewName)
         // Reset back to the folder prefix so you can add several in a row.
         newTimerName = Self.prefix(for: folder)
@@ -218,26 +231,33 @@ private struct FolderEditRow: View {
 /// One timer row: a color element plus the name field. The in-progress name is
 /// held in local state so the field can be cleared and retyped freely; each
 /// change is pushed to the store, which ignores blank names (so a button never
-/// ends up with an empty label). The color is editable only for a root timer
+/// ends up with an empty label) and names another timer already has. While the
+/// typed name is taken the row says so, and leaving the field reverts it to the
+/// timer's actual name. The color is editable only for a root timer
 /// (a top-level group); a foldered timer inherits its folder's color, shown as a
 /// read-only swatch.
 private struct TimerEditRow: View {
     let timer: TimerDefinition
     let color: TimerColor
     let onRename: (String) -> Void
+    /// Whether a name belongs to some *other* timer.
+    let isTaken: (String) -> Bool
     var onRecolor: ((TimerColor) -> Void)?
 
     @State private var name: String
+    @FocusState private var isFocused: Bool
 
     init(
         timer: TimerDefinition,
         color: TimerColor,
         onRename: @escaping (String) -> Void,
+        isTaken: @escaping (String) -> Bool,
         onRecolor: ((TimerColor) -> Void)?
     ) {
         self.timer = timer
         self.color = color
         self.onRename = onRename
+        self.isTaken = isTaken
         self.onRecolor = onRecolor
         _name = State(initialValue: timer.name)
     }
@@ -245,11 +265,23 @@ private struct TimerEditRow: View {
     var body: some View {
         HStack(spacing: 12) {
             GroupColorControl(color: color, onRecolor: onRecolor)
-            TextField("Folder/Name", text: $name)
-                .autocorrectionDisabled()
-                .onChange(of: name) { _, newValue in
-                    onRename(newValue)
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Folder/Name", text: $name)
+                    .autocorrectionDisabled()
+                    .focused($isFocused)
+                    .onChange(of: name) { _, newValue in
+                        onRename(newValue)
+                    }
+                if isTaken(name) {
+                    Text("Another timer already has this name.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
+            }
+        }
+        // Don't leave the field showing a name the store refused.
+        .onChange(of: isFocused) { _, focused in
+            if !focused, isTaken(name) { name = timer.name }
         }
         .accessibilityIdentifier("edit-timer-\(timer.displayName)")
     }

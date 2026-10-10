@@ -52,6 +52,8 @@ struct HomeView: View {
     @State private var renamingFolder: [String]?
     /// Working text for the folder-rename alert.
     @State private var renameFolderText = ""
+    /// Set when a folder rename was refused because it would duplicate a path.
+    @State private var renameFolderConflict: String?
     /// Presents the system file picker for choosing a backup to restore.
     @State private var isImportingBackup = false
     /// A successfully decoded backup awaiting the user's confirmation to apply.
@@ -193,13 +195,21 @@ struct HomeView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     if let folder = renamingFolder {
-                        store.renameFolder(folder, to: renameFolderText)
-                        // Stay in sync if we're browsing inside the renamed folder.
-                        syncBrowsePathAfterRename(folder, to: renameFolderText)
+                        if store.renameFolder(folder, to: renameFolderText) {
+                            // Stay in sync if we're browsing inside the renamed folder.
+                            syncBrowsePathAfterRename(folder, to: renameFolderText)
+                        } else if !TimerPath(renameFolderText).isEmpty {
+                            renameFolderConflict = renameFolderText
+                        }
                     }
                 }
             } message: {
                 Text("Renames the folder and every timer inside it.")
+            }
+            .alert("Couldn't Rename Folder", isPresented: renameFolderConflictBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("A timer with the same name already exists in “\(renameFolderConflict ?? "")”, so renaming would create a duplicate.")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
@@ -428,6 +438,14 @@ struct HomeView: View {
         Binding(
             get: { restoreError != nil },
             set: { if !$0 { restoreError = nil } }
+        )
+    }
+
+    /// Presents the duplicate-name error after a refused folder rename.
+    private var renameFolderConflictBinding: Binding<Bool> {
+        Binding(
+            get: { renameFolderConflict != nil },
+            set: { if !$0 { renameFolderConflict = nil } }
         )
     }
 
