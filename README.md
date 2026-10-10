@@ -13,8 +13,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   timer that's already running **restarts** it (records the current run and
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
-  run and leaves the app idle. A run that finishes under a minute is treated as
-  an accidental tap and dropped rather than recorded.
+  run and leaves the app idle. A run under a minute is treated as an accidental
+  tap: stopping it drops it rather than recording it, while switching to another
+  timer carries its time over (the new run inherits its start).
 - **History** — swipe left from Home for a Calendar-style timeline of past runs
   (swipe right to return). Each day is a full 24-hour grid; runs are colored
   blocks sized to their real duration so they tile without overlapping (only one
@@ -90,7 +91,9 @@ timer to switch to it, and export your history as CSV to your laptop.
 Timecard/
 ├── Timecard.xcodeproj         # The iOS app project (open this)
 ├── Timecard/                  # App target — SwiftUI UI layer
-│   ├── TimecardApp.swift      #   App entry point; owns the store
+│   ├── TimecardApp.swift      #   App entry point; injects the shared store
+│   ├── AppStore.swift         #   The one TimecardStore shared by UI + intents
+│   ├── TimecardIntents.swift  #   App Intents for Shortcuts / Siri
 │   ├── ContentView.swift      #   Paged root (Home ⟷ History) + HomeView
 │   ├── HistoryView.swift      #   Calendar-style day-timeline history screen
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
@@ -100,6 +103,7 @@ Timecard/
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
 │   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
+│   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
