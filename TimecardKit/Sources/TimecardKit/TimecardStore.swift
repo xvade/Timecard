@@ -221,6 +221,25 @@ public final class TimecardStore: ObservableObject {
         return data.timers.contains { $0.id != id && $0.path.rawValue == path.rawValue }
     }
 
+    /// Whether `name`'s path is an existing folder, i.e. some timer's path
+    /// strictly extends it (`Work` is a folder when `Work/Email` exists).
+    public func folderExists(atPath name: String) -> Bool {
+        let folder = TimerPath(name).components
+        guard !folder.isEmpty else { return false }
+        return data.timers.contains {
+            let comps = $0.path.components
+            return comps.count > folder.count && Array(comps.prefix(folder.count)) == folder
+        }
+    }
+
+    /// Whether a new timer may be added at `name`: it must be non-blank, not
+    /// another timer's path, and not an existing folder's. The last rule is what
+    /// keeps a folder-prefilled add field (`"Work/"`, which normalizes to
+    /// `Work`) from creating a stray `Work` timer beside the `Work` folder.
+    public func canAddTimer(named name: String) -> Bool {
+        !TimerPath(name).isEmpty && !timerExists(atPath: name) && !folderExists(atPath: name)
+    }
+
     /// Replaces the entire state with a restored backup snapshot and persists
     /// it. Used by the in-app restore flow *after* the user confirms, since it
     /// discards all current timers, history, and any running timer. A backup

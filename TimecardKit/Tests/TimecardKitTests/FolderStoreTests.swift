@@ -133,6 +133,27 @@ final class FolderStoreTests: XCTestCase {
         XCTAssertFalse(store.timerExists(atPath: "  "))
     }
 
+    func testFolderExistsOnlyForStrictPrefixes() {
+        store.addTimer(name: "Work/Meetings/Standup")
+        XCTAssertTrue(store.folderExists(atPath: "Work"))
+        XCTAssertTrue(store.folderExists(atPath: "Work/Meetings/"))
+        XCTAssertFalse(store.folderExists(atPath: "Work/Meetings/Standup"), "a timer, not a folder")
+        XCTAssertFalse(store.folderExists(atPath: "Wor"))
+        XCTAssertFalse(store.folderExists(atPath: ""))
+    }
+
+    /// The reported bug: inside folder `Work`, the add field is pre-filled with
+    /// "Work/", which normalizes to `Work` — that must not be addable.
+    func testCannotAddATimerAtAFoldersPath() {
+        store.addTimer(name: "Work/Email")
+        XCTAssertFalse(store.canAddTimer(named: "Work/"))
+        XCTAssertFalse(store.canAddTimer(named: "Work"))
+        XCTAssertFalse(store.canAddTimer(named: "Work/Email"), "existing timer")
+        XCTAssertFalse(store.canAddTimer(named: "   "))
+        XCTAssertTrue(store.canAddTimer(named: "Work/Inbox"))
+        XCTAssertTrue(store.canAddTimer(named: "Work/Email/Drafts"))
+    }
+
     func testRenameFolderThatWouldCollideIsIgnoredEntirely() {
         let a = store.addTimer(name: "Inbox/Email")
         let b = store.addTimer(name: "Inbox/Calls")

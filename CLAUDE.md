@@ -59,7 +59,9 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   and also snapshot `timerName` at record time.
 - **Paths are unique** (normalized, case-sensitive): `addTimer` returns the existing timer
   rather than duplicating it, `renameTimer`/`renameFolder` refuse a collision and return
-  `false`, and the UI checks `timerExists(atPath:excluding:)` first. Restored or reloaded
+  `false`, and the UI checks `timerExists(atPath:excluding:)` first. New timers also can't
+  take an existing folder's path (`canAddTimer(named:)`). Without that check, a folder's
+  pre-filled `Work/` add field would create a stray `Work` timer. Restored or reloaded
   data is not deduplicated.
 - **Folders are derived, not stored**: a timer's `name` is its full path
   (`Work/Meetings/Standup`), and folders are computed from these paths. Display order is

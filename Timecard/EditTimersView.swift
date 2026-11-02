@@ -82,13 +82,19 @@ struct EditTimersView: View {
                             .autocorrectionDisabled()
                             .onSubmit(addTimer)
                         Button("Add", action: addTimer)
-                            .disabled(trimmedNewName.isEmpty || newNameIsTaken)
+                            .disabled(!store.canAddTimer(named: newTimerName))
                     }
                 } header: {
                     Text("Add Timer")
                 } footer: {
-                    if newNameIsTaken {
+                    if store.timerExists(atPath: newTimerName) {
                         Text("A timer named “\(TimerPath(newTimerName).rawValue)” already exists.")
+                            .foregroundStyle(.red)
+                    } else if store.folderExists(atPath: newTimerName),
+                              TimerPath(newTimerName).components != folder {
+                        // (Just this folder's own prefix is the untouched default:
+                        // Add is disabled, but no message is needed.)
+                        Text("“\(TimerPath(newTimerName).rawValue)” is a folder. Add a timer name after it.")
                             .foregroundStyle(.red)
                     }
                 }
@@ -144,23 +150,15 @@ struct EditTimersView: View {
         )
     }
 
-    private var trimmedNewName: String {
-        newTimerName.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     /// The "Folder/Sub/" prefix that seeds the add field for `folder`.
     private static func prefix(for folder: [String]) -> String {
         folder.isEmpty ? "" : folder.joined(separator: "/") + "/"
     }
 
-    /// Whether the add field names a path some timer already has.
-    private var newNameIsTaken: Bool {
-        store.timerExists(atPath: newTimerName)
-    }
-
     private func addTimer() {
-        guard !trimmedNewName.isEmpty, !newNameIsTaken else { return }
-        store.addTimer(name: trimmedNewName)
+        // Also guards Return in the field, which bypasses the disabled button.
+        guard store.canAddTimer(named: newTimerName) else { return }
+        store.addTimer(name: newTimerName)
         // Reset back to the folder prefix so you can add several in a row.
         newTimerName = Self.prefix(for: folder)
     }

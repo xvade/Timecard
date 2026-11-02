@@ -76,7 +76,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   home screen and tap Edit there. Each full path is unique: adding or renaming a
   timer onto a path another timer already has (or renaming a folder so its
   contents would collide) is blocked with a message, though the same name in
-  different folders (`Work/Standup`, `Personal/Standup`) is fine.
+  different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
+  can't take a folder's path either (no `Work` timer beside a `Work` folder).
 - **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
   "Save to Files", etc.
 - **Location tracking** — records your position constantly in the background
