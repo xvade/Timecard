@@ -546,7 +546,8 @@ private struct TimelineContent: View {
                 EditingOverlay(
                     entryID: entry.id,
                     color: blockColor(timerID: entry.timerID, name: entry.timerName),
-                    name: TimerPath(entry.timerName).displayName,
+                    // Selected: the full path ("Work/Email"), not just the leaf.
+                    name: TimerPath(entry.timerName).rawValue,
                     earliestDay: earliestDay,
                     hourHeight: hourHeight,
                     gutterWidth: gutterWidth,
@@ -569,7 +570,7 @@ private struct TimelineContent: View {
                 EditingOverlay(
                     entryID: run.id,
                     color: blockColor(timerID: run.timerID, name: run.timerName),
-                    name: TimerPath(run.timerName).displayName,
+                    name: TimerPath(run.timerName).rawValue,
                     earliestDay: earliestDay,
                     hourHeight: hourHeight,
                     gutterWidth: gutterWidth,

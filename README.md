@@ -32,6 +32,7 @@ timer to switch to it, and export your history as CSV to your laptop.
   frame), and as runs grow they reveal their name / shrink it away. You can zoom
   in far enough to comfortably select and edit even ~1-minute runs.
 - **Edit a run** — tap a recorded block to enter edit mode: everything else dims,
+  the selected block is labeled with its full path (`Work/Email`, not `Email`),
   and you drag the start/end handles (with live time labels) to correct the run's
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's
   edge, as if the timer had been switched at that moment. Tap the block again for

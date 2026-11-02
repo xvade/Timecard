@@ -21,6 +21,7 @@ final class HistoryEditUITests: XCTestCase {
         // Edit mode: the dim + the bright editing block appear.
         let editingBlock = app.descendants(matching: .any)["editing-block"]
         XCTAssertTrue(editingBlock.waitForExistence(timeout: 3), "tapping a block should enter edit mode")
+        XCTAssertTrue(app.staticTexts["Work/Focus"].exists, "a selected block shows its full path")
         add(screenshot(app, name: "edit-mode"))
 
         let beforeHeight = editingBlock.frame.height
