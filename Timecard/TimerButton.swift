@@ -74,29 +74,27 @@ struct TimerButton: View {
 }
 
 /// A tappable folder cell in the drill-down browser. Opens the folder when
-/// tapped; the optional context menu lets the folder be renamed.
+/// tapped; the optional context menu lets the folder be renamed. Tinted with the
+/// color its timers share (their top-level group's), like an idle timer button.
 struct FolderCell: View {
     let name: String
-    /// Count of immediate items (subfolders + timers) shown as a subtitle.
-    let itemCount: Int
+    /// The color of the timers inside, resolved by the caller.
+    let folderColor: TimerColor
     let action: () -> Void
     var onRename: (() -> Void)?
+
+    private var color: Color { Color(folderColor) }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: "folder.fill")
                     .font(.title3)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.headline)
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(1)
-                    Text("^[\(itemCount) item](inflect: true)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                    .foregroundStyle(color)
+                Text(name)
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -104,11 +102,11 @@ struct FolderCell: View {
             }
             .frame(maxWidth: .infinity, minHeight: 72)
             .padding(.horizontal, 14)
-            .background(Color(.secondarySystemBackground))
+            .background(color.opacity(0.18))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color(.separator), lineWidth: 1)
+                    .strokeBorder(color.opacity(0.5), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -117,7 +115,7 @@ struct FolderCell: View {
                 Button { onRename() } label: { Label("Rename Folder", systemImage: "pencil") }
             }
         }
-        .accessibilityLabel("\(name) folder, \(itemCount) items")
+        .accessibilityLabel("\(name) folder")
         .accessibilityIdentifier("folder-\(name)")
         .accessibilityHint("Double tap to open.")
     }

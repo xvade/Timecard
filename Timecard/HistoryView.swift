@@ -1085,7 +1085,10 @@ private struct TimerPickerView: View {
                             switch item {
                             case .subfolder(let name):
                                 let childPath = browsePath + [name]
-                                FolderCell(name: name, itemCount: childItemCount(of: childPath)) {
+                                FolderCell(
+                                    name: name,
+                                    folderColor: store.color(forPath: childPath.joined(separator: "/"))
+                                ) {
                                     browsePath = childPath
                                 }
                             case .timer(let timer):
@@ -1126,10 +1129,6 @@ private struct TimerPickerView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-    }
-
-    private func childItemCount(of folder: [String]) -> Int {
-        store.contents(ofFolder: folder).items.count
     }
 }
 

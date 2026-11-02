@@ -120,7 +120,6 @@ struct EditTimersView: View {
             let childPath = folder + [name]
             FolderEditRow(
                 name: name,
-                itemCount: store.contents(ofFolder: childPath).items.count,
                 color: store.color(forPath: childPath.joined(separator: "/")),
                 onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(name, to: $0) } : nil
             )
@@ -208,7 +207,6 @@ private struct GroupColorControl: View {
 /// screen and tap Edit there.
 private struct FolderEditRow: View {
     let name: String
-    let itemCount: Int
     let color: TimerColor
     var onRecolor: ((TimerColor) -> Void)?
 
@@ -216,12 +214,8 @@ private struct FolderEditRow: View {
         HStack(spacing: 12) {
             GroupColorControl(color: color, onRecolor: onRecolor)
             Image(systemName: "folder.fill")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(color))
             Text(name)
-            Spacer(minLength: 8)
-            Text("^[\(itemCount) item](inflect: true)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("edit-folder-\(name)")

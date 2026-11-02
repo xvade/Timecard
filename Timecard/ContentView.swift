@@ -310,7 +310,7 @@ struct HomeView: View {
                             let childPath = browsePath + [name]
                             FolderCell(
                                 name: name,
-                                itemCount: childItemCount(of: childPath),
+                                folderColor: store.color(forPath: childPath.joined(separator: "/")),
                                 action: { browsePath = childPath },
                                 onRename: { beginRenamingFolder(childPath) }
                             )
@@ -368,11 +368,6 @@ struct HomeView: View {
         ) {
             store.startTimer(timer.id)
         }
-    }
-
-    /// Number of immediate items in a folder, for the folder cell's subtitle.
-    private func childItemCount(of folder: [String]) -> Int {
-        store.contents(ofFolder: folder).items.count
     }
 
     /// Opens the rename-folder alert seeded with the folder's current name.
