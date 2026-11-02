@@ -39,7 +39,10 @@ There are two layers, and the split between them is strict:
     suspended.
   - `HistoryView` is the most complex file. It is a calendar-style timeline built on a
     `UIScrollView` wrapper (not a SwiftUI `ScrollView`), so pinch-zoom can drive the scroll
-    offset every frame. Its layout math lives in `TimecardKit/HistoryLayout.swift`.
+    offset every frame. Its layout math lives in `TimecardKit/HistoryLayout.swift` and
+    `TimelineGeometry.swift`. Everything on the timeline (blocks, day grids, the "now" line,
+    taps) must be positioned by elapsed time through `TimelineGeometry`. Never assume a day
+    is 24 hours, because DST days are 23 or 25.
   - `UITestSupport`: launching with env `UITEST=1` swaps in an in-memory store seeded with
     fixed data. The UI tests depend on the specific runs in `seed()` (for example the
     `event-Focus` block, the 1-minute "Quick" run, and the run that crosses midnight).

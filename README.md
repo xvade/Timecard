@@ -17,7 +17,7 @@ timer to switch to it, and export your history as CSV to your laptop.
   tap: stopping it drops it rather than recording it, while switching to another
   timer carries its time over (the new run inherits its start).
 - **History** — swipe left from Home for a Calendar-style timeline of past runs
-  (swipe right to return). Each day is a full 24-hour grid; runs are colored
+  (swipe right to return). Each day is a full-day grid (25 hours on the day DST ends, with 1 AM shown twice, and 23 when it starts); runs are colored
   blocks sized to their real duration so they tile without overlapping (only one
   timer runs at a time), each labeled with the timer's name when it's tall
   enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
@@ -129,6 +129,7 @@ Timecard/
     │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
     │   ├── HistoryLayout.swift#   Arranges runs on the timeline (per-day DayEvent + whole-run TimelineRun)
+    │   ├── TimelineGeometry.swift # Timeline's vertical axis: real day lengths across DST
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)

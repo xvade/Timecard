@@ -4,7 +4,7 @@ import TimecardKit
 
 /// The history screen (page 2, to the right of Home).
 ///
-/// A vertical, Calendar-style timeline: every day is a full 24-hour grid (the
+/// A vertical, Calendar-style timeline: every day is a full-day grid (the
 /// hours after "now" are just empty grid) with timer runs drawn as colored
 /// blocks in a single column — they never overlap because only one timer runs at
 /// a time. A header bar at the top always shows the day currently at the top of
@@ -85,7 +85,7 @@ struct HistoryView: View {
             }
 
             TimelineScrollView(
-                days: days,
+                geometry: TimelineGeometry(days: days, calendar: calendar),
                 hourHeight: $hourHeight,
                 minHourHeight: minHourHeight,
                 maxHourHeight: maxHourHeight,
@@ -202,7 +202,8 @@ private struct HistoryHeaderBar: View {
 /// point in the same frame; vertical scrolling and infinite upward loading are
 /// handled in the coordinator.
 private struct TimelineScrollView: UIViewRepresentable {
-    let days: [Date]
+    /// Loaded days and where each sits on the (elapsed-time) vertical axis.
+    let geometry: TimelineGeometry
     @Binding var hourHeight: CGFloat
     let minHourHeight: CGFloat
     let maxHourHeight: CGFloat
@@ -280,8 +281,13 @@ private struct TimelineScrollView: UIViewRepresentable {
             super.init()
         }
 
-        private var dayHeight: CGFloat { 24 * currentHourHeight }
-        private var contentHeight: CGFloat { CGFloat(parent.days.count) * dayHeight }
+        private var geometry: TimelineGeometry { parent.geometry }
+        private var contentHeight: CGFloat { CGFloat(geometry.totalHours) * currentHourHeight }
+
+        /// Index of the day at content-coordinate `y`.
+        private func dayIndex(atY y: CGFloat) -> Int {
+            geometry.dayIndex(atHours: Double(y / currentHourHeight))
+        }
         /// Range of day indices currently rendered (see windowing in `relayout`).
         private var lastRenderedRange: Range<Int> = 0..<0
 
@@ -293,10 +299,10 @@ private struct TimelineScrollView: UIViewRepresentable {
         /// the SwiftUI tree stays small — fast to rebuild each pinch frame and
         /// free of giant offscreen drawing surfaces.
         private func visibleRange() -> Range<Int> {
-            guard let scrollView, currentHourHeight > 0, !parent.days.isEmpty else { return 0..<0 }
-            let dh = dayHeight
-            let first = max(0, Int(scrollView.contentOffset.y / dh) - 1)
-            let last = min(parent.days.count, Int((scrollView.contentOffset.y + scrollView.bounds.height) / dh) + 2)
+            guard let scrollView, currentHourHeight > 0, !geometry.days.isEmpty else { return 0..<0 }
+            let first = max(0, dayIndex(atY: scrollView.contentOffset.y) - 1)
+            let last = min(geometry.days.count,
+                           dayIndex(atY: scrollView.contentOffset.y + scrollView.bounds.height) + 2)
             return first..<max(first, last)
         }
 
@@ -307,7 +313,7 @@ private struct TimelineScrollView: UIViewRepresentable {
             lastRenderedRange = range
             host.rootView = AnyView(
                 TimelineContent(
-                    days: parent.days,
+                    geometry: geometry,
                     visibleRange: range,
                     hourHeight: currentHourHeight,
                     gutterWidth: parent.gutterWidth,
@@ -341,11 +347,12 @@ private struct TimelineScrollView: UIViewRepresentable {
             relayout(width: scrollView.bounds.width)
 
             // Keep the viewport steady when older days are prepended at the top.
-            if lastDayCount > 0, parent.days.count > lastDayCount {
-                let added = parent.days.count - lastDayCount
-                scrollView.contentOffset.y += CGFloat(added) * dayHeight
+            if lastDayCount > 0, geometry.days.count > lastDayCount {
+                let added = geometry.days.count - lastDayCount
+                // The previous top day is now day `added`; shift by its new start.
+                scrollView.contentOffset.y += CGFloat(geometry.startHours(ofDay: added)) * currentHourHeight
             }
-            lastDayCount = parent.days.count
+            lastDayCount = geometry.days.count
 
             if !didInitialScroll {
                 didInitialScroll = true
@@ -369,20 +376,16 @@ private struct TimelineScrollView: UIViewRepresentable {
 
         /// Positions "now" near the bottom of the viewport.
         private func scrollToNow(animated: Bool) {
-            guard let scrollView, !parent.days.isEmpty else { return }
-            let todayIndex = parent.days.count - 1
-            let midnight = parent.calendar.startOfDay(for: parent.now)
-            let nowHours = parent.now.timeIntervalSince(midnight) / 3600
-            let nowContentY = (CGFloat(todayIndex) * 24 + CGFloat(nowHours)) * currentHourHeight
+            guard let scrollView, !geometry.days.isEmpty else { return }
+            let nowContentY = CGFloat(geometry.hours(at: parent.now)) * currentHourHeight
             let target = clampedOffset(nowContentY - scrollView.bounds.height * 0.85)
             scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
         }
 
         /// Reports which day sits at the top of the viewport, for the header bar.
         private func reportTopDay() {
-            guard let scrollView, currentHourHeight > 0, !parent.days.isEmpty else { return }
-            var idx = Int((scrollView.contentOffset.y + 1) / dayHeight)
-            idx = min(parent.days.count - 1, max(0, idx))
+            guard let scrollView, currentHourHeight > 0, !geometry.days.isEmpty else { return }
+            let idx = dayIndex(atY: scrollView.contentOffset.y + 1)
             guard idx != lastReportedTopDay else { return }
             lastReportedTopDay = idx
             DispatchQueue.main.async { self.parent.topDayIndex = idx }
@@ -453,7 +456,7 @@ private struct TimelineScrollView: UIViewRepresentable {
 /// Everything else is empty space, so the tree stays small regardless of how
 /// many days are loaded.
 private struct TimelineContent: View {
-    let days: [Date]
+    let geometry: TimelineGeometry
     let visibleRange: Range<Int>
     let hourHeight: CGFloat
     let gutterWidth: CGFloat
@@ -469,9 +472,9 @@ private struct TimelineContent: View {
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
-    private var dayHeight: CGFloat { 24 * hourHeight }
-    private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
-    private var earliestDay: Date { days.first ?? now }
+    private var days: [Date] { geometry.days }
+    private var totalHeight: CGFloat { CGFloat(geometry.totalHours) * hourHeight }
+    private var earliestDay: Date { geometry.origin ?? now }
     private var editingEntry: TimeEntry? {
         editingEntryID.flatMap { id in store.entries.first { $0.id == id } }
     }
@@ -488,17 +491,20 @@ private struct TimelineContent: View {
             // the windowed days are built, so the tree stays small at any zoom.
             ForEach(visibleRange, id: \.self) { index in
                 let day = days[index]
+                let dayHeight = CGFloat(geometry.lengthInHours(ofDay: index)) * hourHeight
                 DayColumn(
                     day: day,
                     isToday: calendar.isDate(day, inSameDayAs: now),
                     hourHeight: hourHeight,
+                    height: dayHeight,
                     gutterWidth: gutterWidth,
                     width: width,
                     now: now,
+                    calendar: calendar,
                     onTapEmpty: onTapEmpty
                 )
                 .frame(width: width, height: dayHeight, alignment: .topLeading)
-                .offset(y: CGFloat(index) * dayHeight)
+                .offset(y: CGFloat(geometry.startHours(ofDay: index)) * hourHeight)
             }
 
             // Runs as whole blocks on the continuous timeline: a run that crosses
@@ -599,15 +605,15 @@ private struct TimelineContent: View {
 
     /// Absolute Y (content coordinates) of `date` on the continuous timeline.
     private func y(for date: Date) -> CGFloat {
-        CGFloat(date.timeIntervalSince(earliestDay) / 3600) * hourHeight
+        CGFloat(geometry.hours(at: date)) * hourHeight
     }
 
     /// Whether a block spanning `[top, top + height]` overlaps the windowed day
     /// range, so off-screen runs (including very tall multi-day ones) are skipped.
     private func intersectsVisible(top: CGFloat, height: CGFloat) -> Bool {
         guard !visibleRange.isEmpty else { return false }
-        let visibleTop = CGFloat(visibleRange.lowerBound) * dayHeight
-        let visibleBottom = CGFloat(visibleRange.upperBound) * dayHeight
+        let visibleTop = CGFloat(geometry.startHours(ofDay: visibleRange.lowerBound)) * hourHeight
+        let visibleBottom = CGFloat(geometry.startHours(ofDay: visibleRange.upperBound)) * hourHeight
         return top < visibleBottom && (top + height) > visibleTop
     }
 
@@ -624,8 +630,10 @@ private struct TimelineContent: View {
 
 // MARK: - One day
 
-/// A single day's 24-hour grid: a stack of lightweight hour rows (a hairline +
-/// hour label each — no large drawing surface, so it's crash-proof at any zoom),
+/// A single day's grid: a stack of lightweight hour rows (a hairline + hour
+/// label each — no large drawing surface, so it's crash-proof at any zoom), one
+/// per *elapsed* hour, so a DST day has 23 or 25 rows and stays on the same
+/// elapsed-time axis as the runs,
 /// a stronger day-boundary line at the top, and the red "now" line on today. The
 /// runs themselves are drawn above this by ``TimelineContent`` so they can span
 /// day boundaries as single blocks.
@@ -633,9 +641,12 @@ private struct DayColumn: View {
     let day: Date
     let isToday: Bool
     let hourHeight: CGFloat
+    /// The day's full height: its real length (23/24/25 h) × `hourHeight`.
+    let height: CGFloat
     let gutterWidth: CGFloat
     let width: CGFloat
     let now: Date
+    let calendar: Calendar
     /// Tapping blank grid passes the tapped time up (to fill the gap).
     let onTapEmpty: (Date) -> Void
 
@@ -645,8 +656,8 @@ private struct DayColumn: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                ForEach(0..<24, id: \.self) { hour in
-                    HourRow(hour: hour, hourHeight: hourHeight, gutterWidth: gutterWidth, width: width)
+                ForEach(TimelineGeometry.hourMarks(forDayStarting: day, calendar: calendar), id: \.self) { mark in
+                    HourRow(mark: mark, hourHeight: hourHeight, gutterWidth: gutterWidth, width: width)
                 }
             }
 
@@ -662,7 +673,7 @@ private struct DayColumn: View {
                     .offset(x: gutterWidth - 4, y: nowY - 4)
             }
         }
-        .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
+        .frame(width: width, height: height, alignment: .topLeading)
         .contentShape(Rectangle())
         // Tapping blank grid reports the tapped time; run blocks (drawn above this
         // in TimelineContent) capture their own taps first, so this only fires in
@@ -675,7 +686,8 @@ private struct DayColumn: View {
 
 /// One hour's gridline + right-aligned hour label, occupying `hourHeight` points.
 private struct HourRow: View {
-    let hour: Int
+    /// The instant this row starts; labeled by the local clock at that moment.
+    let mark: Date
     let hourHeight: CGFloat
     let gutterWidth: CGFloat
     let width: CGFloat
@@ -685,7 +697,7 @@ private struct HourRow: View {
             Rectangle().fill(Color(.separator).opacity(0.5))
                 .frame(width: max(0, width - gutterWidth), height: 0.5)
                 .offset(x: gutterWidth)
-            Text(Self.hourLabel(hour))
+            Text(Self.formatter.string(from: mark))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(width: gutterWidth - 8, alignment: .trailing)
@@ -694,15 +706,10 @@ private struct HourRow: View {
         .frame(width: width, height: hourHeight, alignment: .topLeading)
     }
 
-    /// Locale-aware hour label (e.g. "9 AM" / "21"), via a GMT-anchored formatter
-    /// so `hour` maps cleanly regardless of device time zone.
-    private static func hourLabel(_ hour: Int) -> String {
-        formatter.string(from: Date(timeIntervalSince1970: TimeInterval(hour) * 3600))
-    }
-
+    /// Locale-aware hour label (e.g. "9 AM" / "21") in the device time zone, so
+    /// a fall-back day shows its repeated hour and a spring-forward day skips one.
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "GMT")
         f.setLocalizedDateFormatFromTemplate("j")
         return f
     }()
