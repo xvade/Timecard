@@ -2,18 +2,21 @@ import SwiftUI
 import TimecardKit
 import UniformTypeIdentifiers
 
-/// Root container: two horizontally-paged screens. Page 0 is ``HomeView``;
-/// swiping left reveals ``HistoryView`` (page 1), and swiping right returns to
-/// Home. Implemented with a page-style `TabView` so the gesture and bounds are
-/// the standard system behavior.
+/// Root container: three horizontally-paged screens, Mood ⟷ Home ⟷ History.
+/// The app opens on ``HomeView``; swiping right reveals ``MoodView`` and
+/// swiping left reveals ``HistoryView``. Implemented with a page-style `TabView`
+/// so the gesture and bounds are the standard system behavior.
 struct ContentView: View {
-    /// 0 = Home, 1 = History. UI tests start on History to exercise its gestures.
-    @State private var page = UITestSupport.isRunning ? 1 : 0
+    private enum Page { case mood, home, history }
+
+    /// UI tests start on History to exercise its gestures.
+    @State private var page: Page = UITestSupport.isRunning ? .history : .home
 
     var body: some View {
         TabView(selection: $page) {
-            HomeView().tag(0)
-            HistoryView().tag(1)
+            MoodView().tag(Page.mood)
+            HomeView().tag(Page.home)
+            HistoryView().tag(Page.history)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
     }
@@ -26,12 +29,12 @@ struct ContentView: View {
 /// 2. A grid of user-defined timer buttons (empty to start with).
 /// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
 ///
-/// The toolbar hosts **Edit** (manage timers) and a **Data** menu (share the
-/// runs or locations CSV, back up / restore, Settings).
+/// The toolbar hosts **Edit** (manage timers) and a **Data** menu (export,
+/// back up / restore, Settings).
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
-    /// Background location recording; drives the locations export and Settings.
-    @ObservedObject private var locationTracker = LocationTracker.shared
+    /// Background location recording; its log goes into the export, and Settings.
+    private let locationTracker = LocationTracker.shared
     /// Foreground/background transitions, used to reset browsing to the root.
     @Environment(\.scenePhase) private var scenePhase
 
@@ -108,16 +111,8 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(action: prepareExport) {
-                            Label("Share CSV…", systemImage: "square.and.arrow.up")
+                            Label("Export…", systemImage: "square.and.arrow.up")
                         }
-                        // Nothing to share until a run has completed.
-                        .disabled(store.entries.isEmpty)
-
-                        Button(action: prepareLocationExport) {
-                            Label("Share Locations CSV…", systemImage: "location")
-                        }
-                        // Nothing to share until a position has been recorded.
-                        .disabled(!locationTracker.hasSamples)
 
                         Button(action: backUpNow) {
                             Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
@@ -452,31 +447,23 @@ struct HomeView: View {
         )
     }
 
-    /// Writes the current entries to a timestamped CSV in the temp directory and
-    /// triggers the system share sheet (AirDrop, Messages, Save to Files, …).
+    /// Writes a timestamped folder holding all three CSVs (runs, locations,
+    /// moods) to the temp directory and opens the share sheet with it (AirDrop
+    /// to a Mac, Save to Files, …).
     private func prepareExport() {
-        let filename = "Timecard-\(Self.fileTimestamp.string(from: Date())).csv"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        let name = "Timecard-Export-\(Self.fileTimestamp.string(from: Date()))"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         do {
-            try CSVExporter.write(entries: store.entries, to: url)
-            exportDocument = ExportDocument(url: url)
+            try DataExport.writeFolder(
+                at: folder,
+                entries: store.entries,
+                locations: locationTracker.log,
+                moods: .shared
+            )
+            exportDocument = ExportDocument(url: folder)
         } catch {
             // Export is best-effort; the underlying data is untouched on failure.
             // A production app could surface an alert here.
-        }
-    }
-
-    /// Copies the location log to a timestamped CSV in the temp directory and
-    /// triggers the share sheet. Separate from the runs export: a different file
-    /// with its own columns (time, longitude, latitude).
-    private func prepareLocationExport() {
-        let filename = "Timecard-Locations-\(Self.fileTimestamp.string(from: Date())).csv"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        do {
-            try locationTracker.log.exportCopy(to: url)
-            exportDocument = ExportDocument(url: url)
-        } catch {
-            // Best-effort, like the runs export; the log itself is untouched.
         }
     }
 

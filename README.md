@@ -78,11 +78,15 @@ timer to switch to it, and export your history as CSV to your laptop.
   contents would collide) is blocked with a message, though the same name in
   different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
   can't take a folder's path either (no `Work` timer beside a `Work` folder).
-- **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
-  "Save to Files", etc.
+- **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
+  tap records the rating and the time to its own CSV, and the page shows the
+  last rating as confirmation.
+- **Export** — one **Export…** action (top-right menu) shares a folder holding
+  all three CSVs (runs, locations, moods) via AirDrop, "Save to Files", etc.
+  See below.
 - **Location tracking** — records your position constantly in the background
-  (time, longitude, latitude) to its own CSV, shared with a separate **Share
-  Locations CSV…** button. **Settings** (in the top-right menu) turns it on/off
+  (time, longitude, latitude) to its own CSV, included in the export.
+  **Settings** (in the top-right menu) turns it on/off
   and sets how often a position is recorded, from every 15 seconds to hourly
   (default: every minute). See below.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
@@ -121,6 +125,7 @@ Timecard/
 │   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
 │   ├── LocationTracker.swift  #   Background CLLocationManager -> location log
 │   ├── SettingsView.swift     #   Location on/off + recording frequency
+│   ├── MoodView.swift         #   Mood page: -5…5 buttons -> mood log
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 ├── TimecardUITests/           # XCUITests for history gestures (zoom, edit, midnight runs)
 ├── Toggl Import/              # One-off Python scripts migrating Toggl Track history in
@@ -137,6 +142,9 @@ Timecard/
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
     │   ├── BackupWriter.swift #   Auto-backup: CSV history + full JSON snapshot
     │   ├── LocationLog.swift  #   Location CSV format, append-only log, sampling throttle
+    │   ├── MoodLog.swift      #   Mood CSV format + append-only log
+    │   ├── AppendOnlyCSVFile.swift # Shared grow-only CSV file behind both logs
+    │   ├── DataExport.swift   #   Writes the export folder (runs + locations + moods)
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -179,7 +187,18 @@ xcodebuild test -scheme Timecard \
 
 ## Export format
 
-Each completed run is one CSV row. Columns:
+**Export…** writes a folder named `Timecard-Export-<date>-<time>` containing:
+
+- **`Timecard-Runs.csv`**: completed runs (below).
+- **`Timecard-Locations.csv`**: the location log (see *Location tracking*).
+- **`Timecard-Moods.csv`**: the mood log, with columns `time` (ISO 8601, local
+  time with offset) and `mood` (-5 to 5).
+
+All three files are always included, even if one is still empty (header row
+only). It's shared as a folder, so use a destination that accepts folders, such
+as AirDrop to a Mac or Save to Files.
+
+Each completed run is one row of `Timecard-Runs.csv`. Columns:
 
 | Column             | Example                       | Notes                                  |
 |--------------------|-------------------------------|----------------------------------------|
@@ -200,8 +219,8 @@ include the latest run.
 Location is tracked continuously in the background (the `location` background
 mode, never auto-paused), and one position is kept per **recording interval** set
 in Settings. Each kept position is appended to **`Timecard-Locations.csv`** in the
-app's Documents folder, which is both the storage and the export. **Share
-Locations CSV…** shares a timestamped copy. Columns:
+app's Documents folder, which is both the storage and what **Export…** copies.
+Columns:
 
 | Column      | Example                     | Notes                              |
 |-------------|-----------------------------|------------------------------------|
@@ -235,7 +254,7 @@ so you can reach both backups — and the live `timecard.json` — without Xcode
 
 - **On the phone:** Files app → Browse → On My iPhone → **Timecard**.
 - **From a Mac:** connect the phone, open Finder → the device → **Files** tab →
-  **Timecard**, and drag the files out. (Or AirDrop the CSV via the Export button.)
+  **Timecard**, and drag the files out. (Or AirDrop them via the Export button.)
 - The folder is also included in encrypted Finder/iTunes and iCloud device
   backups.
 

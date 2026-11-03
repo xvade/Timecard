@@ -41,9 +41,6 @@ final class LocationTracker: NSObject, ObservableObject {
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     /// The most recent sample written this session, for display in Settings.
     @Published private(set) var lastSample: LocationSample?
-    /// Whether the log has anything to export.
-    @Published private(set) var hasSamples: Bool
-
     let log = LocationLog.documentsLog()
     private let manager = CLLocationManager()
     private var sampler: LocationSampler
@@ -56,7 +53,6 @@ final class LocationTracker: NSObject, ObservableObject {
         interval = initialInterval
         sampler = LocationSampler(interval: initialInterval)
         authorizationStatus = manager.authorizationStatus
-        hasSamples = log.hasSamples
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
@@ -109,7 +105,6 @@ final class LocationTracker: NSObject, ObservableObject {
         do {
             try log.append(sample)
             lastSample = sample
-            hasSamples = true
         } catch {
             // Best-effort, like the backups: a failed write must not stop tracking.
         }

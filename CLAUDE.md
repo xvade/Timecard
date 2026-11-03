@@ -52,6 +52,10 @@ There are two layers, and the split between them is strict:
     entirely: samples are appended straight to `Timecard-Locations.csv` through
     `TimecardKit/LocationLog.swift`, and its settings live in `UserDefaults`, not
     `TimecardData`.
+  - `MoodView` (the page left of Home; `ContentView` pages are Mood ⟷ Home ⟷ History) appends
+    to `Timecard-Moods.csv` via `MoodLog.shared`, which is a throwaway temp file under
+    `UITEST=1`. Like locations, moods stay out of `TimecardData`. **Export…** uses
+    `DataExport.writeFolder` to put all three CSVs in one shared folder.
 
 Core model invariants (see `Models.swift` and `TimerPath.swift`):
 

@@ -44,11 +44,13 @@ public enum LocationCSV {
 /// Append-only, on-disk location history in ``LocationCSV`` format. The file is
 /// created (with its header) on the first append.
 public final class LocationLog {
-    public let url: URL
+    private let file: AppendOnlyCSVFile
     private let dateFormatter: ISO8601DateFormatter
 
+    public var url: URL { file.url }
+
     public init(url: URL, dateFormatter: ISO8601DateFormatter = .timecardDefault) {
-        self.url = url
+        file = AppendOnlyCSVFile(url: url, header: LocationCSV.header)
         self.dateFormatter = dateFormatter
     }
 
@@ -60,33 +62,18 @@ public final class LocationLog {
     }
 
     /// Whether at least one sample has been recorded.
-    public var hasSamples: Bool {
-        FileManager.default.fileExists(atPath: url.path)
-    }
+    public var hasSamples: Bool { file.exists }
 
     /// Appends one row, creating the file with its header first if needed.
     public func append(_ sample: LocationSample) throws {
-        let line = LocationCSV.row(for: sample, dateFormatter: dateFormatter) + "\n"
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            try (LocationCSV.header + "\n" + line).write(to: url, atomically: true, encoding: .utf8)
-            return
-        }
-        let handle = try FileHandle(forWritingTo: url)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: Data(line.utf8))
+        try file.append(LocationCSV.row(for: sample, dateFormatter: dateFormatter))
     }
 
-    /// Copies the whole log to `destination` (replacing anything there), e.g. to
-    /// stage a timestamped file for the share sheet.
+    /// Copies the whole log to `destination` (replacing anything there); just
+    /// the header if nothing has been recorded.
     @discardableResult
     public func exportCopy(to destination: URL) throws -> URL {
-        let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.removeItem(at: destination)
-        }
-        try fileManager.copyItem(at: url, to: destination)
-        return destination
+        try file.copy(to: destination)
     }
 }
 
