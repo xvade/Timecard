@@ -288,13 +288,8 @@ struct HomeView: View {
         return Group {
             if contents.isEmpty {
                 // Can happen if the folder's last timer was just deleted.
-                VStack(spacing: 12) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
-                    Text("This folder is empty")
-                        .font(.headline)
-                }
+                Text("This folder is empty")
+                    .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 64)
             } else {

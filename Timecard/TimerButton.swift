@@ -88,9 +88,6 @@ struct FolderCell: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "folder.fill")
-                    .font(.title3)
-                    .foregroundStyle(color)
                 Text(name)
                     .font(.headline)
                     .foregroundStyle(Color.primary)

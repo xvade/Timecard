@@ -211,8 +211,6 @@ private struct FolderEditRow: View {
     var body: some View {
         HStack(spacing: 12) {
             GroupColorControl(color: color, onRecolor: onRecolor)
-            Image(systemName: "folder.fill")
-                .foregroundStyle(Color(color))
             Text(name)
         }
         .accessibilityElement(children: .combine)
