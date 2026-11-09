@@ -56,7 +56,7 @@ There are two layers, and the split between them is strict:
     to `Timecard-Moods.csv` via `MoodLog.shared`, which is a throwaway temp file under
     `UITEST=1`. Like locations, moods stay out of `TimecardData`. **Export…** uses
     `DataExport.writeFolder` to put all three CSVs in one shared folder. The page never displays
-    past ratings, by request.
+    past ratings, by request (only a 2-second highlight of the button just pressed).
   - The mood Live Activity (Lock Screen banner showing time since the last rating) is
     drawn by the `TimecardWidgets` app-extension target. `MoodActivityAttributes.swift`
     lives in `TimecardWidgets/` but is compiled into **both** targets.

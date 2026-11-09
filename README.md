@@ -79,8 +79,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
   can't take a folder's path either (no `Work` timer beside a `Work` folder).
 - **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
-  tap records the rating and the time to its own CSV (a haptic confirms it; the
-  app never shows past ratings).
+  tap records the rating and the time to its own CSV. A haptic and a 2-second
+  highlight on the pressed button confirm it; otherwise the app never shows past
+  ratings.
 - **Mood Lock Screen banner** — a Live Activity on the Lock Screen (and in the
   Dynamic Island) counts the time since your last mood rating. It shows only the
   elapsed time, never the rating. iOS caps a Live Activity at 8 hours (plus up
