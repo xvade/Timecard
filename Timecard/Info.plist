@@ -26,5 +26,11 @@
 	<array>
 		<string>location</string>
 	</array>
+	<!--
+	  The "time since last mood" Lock Screen banner (MoodActivityController,
+	  drawn by the TimecardWidgets extension).
+	-->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>

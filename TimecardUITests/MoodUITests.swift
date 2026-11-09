@@ -1,7 +1,7 @@
 import XCTest
 
-/// The mood page sits to the left of Home: each tap records a rating and
-/// confirms it.
+/// The mood page sits to the left of Home: each tap records a rating
+/// (confirmed by a haptic only).
 final class MoodUITests: XCTestCase {
     func testSwipeToMoodAndRecordARating() throws {
         let app = XCUIApplication()
@@ -17,11 +17,10 @@ final class MoodUITests: XCTestCase {
             XCTAssertTrue(app.buttons["mood-\(value)"].waitForExistence(timeout: 3),
                           "mood button \(value) should be shown")
         }
-        let last = app.staticTexts["mood-last"]
-        XCTAssertEqual(last.label, "Tap how you feel right now.", "a fresh (test) log has no ratings")
-
         app.buttons["mood--3"].tap()
-        XCTAssertTrue(last.label.hasPrefix("Last: -3 · "), "tapping records and confirms: \(last.label)")
+        // The page deliberately shows nothing about past ratings.
+        XCTAssertFalse(app.staticTexts["mood-last"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Last'")).firstMatch.exists)
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "mood-after-tap"

@@ -31,6 +31,11 @@
 		BB0000000000000000000051 /* MoodUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000050 /* MoodUITests.swift */; };
 		BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* HistoryMidnightUITests.swift */; };
 		BB000000000000000000001A /* HistoryRunningEditUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000019 /* HistoryRunningEditUITests.swift */; };
+		AA000000000000000000006B /* MoodActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000006A /* MoodActivityController.swift */; };
+		CC0000000000000000000005 /* TimecardWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000002 /* TimecardWidgetsBundle.swift */; };
+		CC0000000000000000000006 /* MoodActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000003 /* MoodActivityAttributes.swift */; };
+		CC0000000000000000000007 /* MoodActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000003 /* MoodActivityAttributes.swift */; };
+		CC0000000000000000000008 /* TimecardWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CC0000000000000000000001 /* TimecardWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -41,7 +46,28 @@
 			remoteGlobalIDString = AA0000000000000000000010;
 			remoteInfo = Timecard;
 		};
+		CC0000000000000000000016 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CC0000000000000000000011;
+			remoteInfo = TimecardWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CC0000000000000000000015 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CC0000000000000000000008 /* TimecardWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		AA0000000000000000000011 /* Timecard.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Timecard.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -69,6 +95,11 @@
 		BB0000000000000000000050 /* MoodUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000017 /* HistoryMidnightUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMidnightUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000019 /* HistoryRunningEditUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryRunningEditUITests.swift; sourceTree = "<group>"; };
+		AA000000000000000000006A /* MoodActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodActivityController.swift; sourceTree = "<group>"; };
+		CC0000000000000000000001 /* TimecardWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TimecardWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC0000000000000000000002 /* TimecardWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimecardWidgetsBundle.swift; sourceTree = "<group>"; };
+		CC0000000000000000000003 /* MoodActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodActivityAttributes.swift; sourceTree = "<group>"; };
+		CC0000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +118,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000000000000000000013 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -94,6 +132,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000004 /* Timecard */,
+				CC0000000000000000000010 /* TimecardWidgets */,
 				BB0000000000000000000020 /* TimecardUITests */,
 				AA0000000000000000000003 /* Products */,
 			);
@@ -104,6 +143,7 @@
 			children = (
 				AA0000000000000000000011 /* Timecard.app */,
 				BB0000000000000000000010 /* TimecardUITests.xctest */,
+				CC0000000000000000000001 /* TimecardWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -127,6 +167,7 @@
 				AA0000000000000000000064 /* LocationTracker.swift */,
 				AA0000000000000000000066 /* SettingsView.swift */,
 				AA0000000000000000000068 /* MoodView.swift */,
+				AA000000000000000000006A /* MoodActivityController.swift */,
 				AA000000000000000000004E /* Assets.xcassets */,
 			);
 			path = Timecard;
@@ -145,6 +186,16 @@
 			path = TimecardUITests;
 			sourceTree = "<group>";
 		};
+		CC0000000000000000000010 /* TimecardWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				CC0000000000000000000002 /* TimecardWidgetsBundle.swift */,
+				CC0000000000000000000003 /* MoodActivityAttributes.swift */,
+				CC0000000000000000000004 /* Info.plist */,
+			);
+			path = TimecardWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -155,10 +206,12 @@
 				AA0000000000000000000012 /* Sources */,
 				AA0000000000000000000013 /* Frameworks */,
 				AA0000000000000000000014 /* Resources */,
+				CC0000000000000000000015 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				CC0000000000000000000017 /* PBXTargetDependency */,
 			);
 			name = Timecard;
 			packageProductDependencies = (
@@ -185,6 +238,23 @@
 			productReference = BB0000000000000000000010 /* TimecardUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		CC0000000000000000000011 /* TimecardWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CC0000000000000000000018 /* Build configuration list for PBXNativeTarget "TimecardWidgets" */;
+			buildPhases = (
+				CC0000000000000000000012 /* Sources */,
+				CC0000000000000000000013 /* Frameworks */,
+				CC0000000000000000000014 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TimecardWidgets;
+			productName = TimecardWidgets;
+			productReference = CC0000000000000000000001 /* TimecardWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -196,6 +266,9 @@
 				LastUpgradeCheck = 2650;
 				TargetAttributes = {
 					AA0000000000000000000010 = {
+						CreatedOnToolsVersion = 26.5;
+					};
+					CC0000000000000000000011 = {
 						CreatedOnToolsVersion = 26.5;
 					};
 					BB0000000000000000000030 = {
@@ -222,6 +295,7 @@
 			targets = (
 				AA0000000000000000000010 /* Timecard */,
 				BB0000000000000000000030 /* TimecardUITests */,
+				CC0000000000000000000011 /* TimecardWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -232,6 +306,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA000000000000000000004F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC0000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -258,6 +339,8 @@
 				AA0000000000000000000065 /* LocationTracker.swift in Sources */,
 				AA0000000000000000000067 /* SettingsView.swift in Sources */,
 				AA0000000000000000000069 /* MoodView.swift in Sources */,
+				AA000000000000000000006B /* MoodActivityController.swift in Sources */,
+				CC0000000000000000000007 /* MoodActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -274,6 +357,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CC0000000000000000000005 /* TimecardWidgetsBundle.swift in Sources */,
+				CC0000000000000000000006 /* MoodActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -281,6 +373,11 @@
 			isa = PBXTargetDependency;
 			target = AA0000000000000000000010 /* Timecard */;
 			targetProxy = BB0000000000000000000041 /* PBXContainerItemProxy */;
+		};
+		CC0000000000000000000017 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CC0000000000000000000011 /* TimecardWidgets */;
+			targetProxy = CC0000000000000000000016 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -500,6 +597,54 @@
 			};
 			name = Release;
 		};
+		CC0000000000000000000019 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5XDGDQN694;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimecardWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Timecard;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vantuyl.Timecard.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CC000000000000000000001A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5XDGDQN694;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimecardWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Timecard;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vantuyl.Timecard.Widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -526,6 +671,15 @@
 			buildConfigurations = (
 				BB0000000000000000000033 /* Debug */,
 				BB0000000000000000000034 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CC0000000000000000000018 /* Build configuration list for PBXNativeTarget "TimecardWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC0000000000000000000019 /* Debug */,
+				CC000000000000000000001A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

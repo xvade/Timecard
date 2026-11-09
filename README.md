@@ -79,8 +79,16 @@ timer to switch to it, and export your history as CSV to your laptop.
   different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
   can't take a folder's path either (no `Work` timer beside a `Work` folder).
 - **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
-  tap records the rating and the time to its own CSV, and the page shows the
-  last rating as confirmation.
+  tap records the rating and the time to its own CSV (a haptic confirms it; the
+  app never shows past ratings).
+- **Mood Lock Screen banner** — a Live Activity on the Lock Screen (and in the
+  Dynamic Island) counts the time since your last mood rating. It shows only the
+  elapsed time, never the rating. iOS caps a Live Activity at 8 hours (plus up
+  to 4 more on screen once ended) and only lets the app start one while it's
+  open, so the app starts a fresh one on every rating and whenever you open it
+  (if the current one is over an hour old). Open the app or rate your mood at
+  least every ~8 hours and it never disappears. Turn it off in iOS Settings ›
+  Timecard › Live Activities.
 - **Export** — one **Export…** action (top-right menu) shares a folder holding
   all three CSVs (runs, locations, moods) via AirDrop, "Save to Files", etc.
   See below.
@@ -113,7 +121,7 @@ Timecard/
 │   ├── TimecardApp.swift      #   App entry point; injects the shared store
 │   ├── AppStore.swift         #   The one TimecardStore shared by UI + intents
 │   ├── TimecardIntents.swift  #   App Intents for Shortcuts / Siri
-│   ├── ContentView.swift      #   Paged root (Home ⟷ History) + HomeView
+│   ├── ContentView.swift      #   Paged root (Mood ⟷ Home ⟷ History) + HomeView
 │   ├── HistoryView.swift      #   Calendar-style day-timeline history screen
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
@@ -126,7 +134,11 @@ Timecard/
 │   ├── LocationTracker.swift  #   Background CLLocationManager -> location log
 │   ├── SettingsView.swift     #   Location on/off + recording frequency
 │   ├── MoodView.swift         #   Mood page: -5…5 buttons -> mood log
+│   ├── MoodActivityController.swift # Starts/refreshes the mood Live Activity
 │   └── Assets.xcassets        #   App icon + accent color placeholders
+├── TimecardWidgets/           # Widget extension: draws the mood Live Activity
+│   ├── TimecardWidgetsBundle.swift # Lock Screen + Dynamic Island views
+│   └── MoodActivityAttributes.swift # Shared with the app target
 ├── TimecardUITests/           # XCUITests for history gestures (zoom, edit, midnight runs)
 ├── Toggl Import/              # One-off Python scripts migrating Toggl Track history in
 │                              #   (convert.py → import CSV; make_backup.py → restorable JSON)

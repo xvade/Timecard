@@ -41,6 +41,9 @@ struct TimecardApp: App {
                 // Returning to the foreground: pick up anything an App Intent
                 // may have written to disk while this process was suspended.
                 store.reload()
+                // Keep the "time since last mood" Lock Screen banner up; iOS
+                // only lets the app (re)start it while in the foreground.
+                MoodActivityController.refresh()
             } else {
                 // Leaving the foreground (backgrounded or about to be
                 // suspended/terminated): flush the latest state to disk.

@@ -55,7 +55,14 @@ There are two layers, and the split between them is strict:
   - `MoodView` (the page left of Home; `ContentView` pages are Mood ⟷ Home ⟷ History) appends
     to `Timecard-Moods.csv` via `MoodLog.shared`, which is a throwaway temp file under
     `UITEST=1`. Like locations, moods stay out of `TimecardData`. **Export…** uses
-    `DataExport.writeFolder` to put all three CSVs in one shared folder.
+    `DataExport.writeFolder` to put all three CSVs in one shared folder. The page never displays
+    past ratings, by request.
+  - The mood Live Activity (Lock Screen banner showing time since the last rating) is
+    drawn by the `TimecardWidgets` app-extension target. `MoodActivityAttributes.swift`
+    lives in `TimecardWidgets/` but is compiled into **both** targets.
+    `MoodActivityController` (app) starts a new activity on each rating and on foreground
+    (if the current one is >1h old), working around iOS's 8-hour cap and its
+    foreground-only start rule. It is inert under `UITEST=1`.
 
 Core model invariants (see `Models.swift` and `TimerPath.swift`):
 
@@ -85,7 +92,7 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
 ## Gotchas
 
 - `Timecard.xcodeproj` lists its files explicitly; it does **not** use synchronized folder
-  groups. A new `.swift` file in `Timecard/` or `TimecardUITests/` must be added to
+  groups. A new `.swift` file in `Timecard/`, `TimecardWidgets/`, or `TimecardUITests/` must be added to
   `project.pbxproj` (file reference, group, and build phase), or it won't compile into the
   target. Files in the `TimecardKit` package are picked up automatically.
 - `TimecardKit` also declares macOS 13 only so that `swift test` can run on the host. Don't
