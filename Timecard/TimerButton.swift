@@ -16,8 +16,8 @@ struct TimerButton: View {
     /// When `true`, show the timer's folder path above its name. Used in search
     /// results (where timers from different folders are mixed) to disambiguate.
     var showsFolderPath: Bool = false
-    /// Replaces the default "Tap to start" subtitle when set (e.g. "Tap to
-    /// assign" in the reassignment picker).
+    /// A subtitle shown under the name (e.g. "Tap to assign" in the
+    /// reassignment picker). Idle timers otherwise show none.
     var subtitleOverride: String? = nil
     /// Invoked on tap; the caller starts/restarts this timer.
     let action: () -> Void
@@ -28,6 +28,12 @@ struct TimerButton: View {
     /// Legible text color when the button is filled with `color`: dark text on
     /// light colors, light text on dark ones.
     private var activeForeground: Color { timerColor.isLight ? .black : .white }
+
+    /// The line under the name: the override, else a restart hint while
+    /// running, else nothing.
+    private var subtitle: String? {
+        subtitleOverride ?? (isActive ? "Running · tap to restart" : nil)
+    }
 
     /// Folder path rendered as a breadcrumb, e.g. "Work › Meetings".
     private var folderBreadcrumb: String {
@@ -49,9 +55,11 @@ struct TimerButton: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                Text(subtitleOverride ?? (isActive ? "Running · tap to restart" : "Tap to start"))
-                    .font(.caption2)
-                    .opacity(0.8)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .opacity(0.8)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 72)
             .padding(.vertical, 8)
