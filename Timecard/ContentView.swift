@@ -14,7 +14,7 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $page) {
-            MoodView().tag(Page.mood)
+            MoodView(isCurrentPage: page == .mood).tag(Page.mood)
             HomeView().tag(Page.home)
             HistoryView().tag(Page.history)
         }

@@ -34,4 +34,37 @@ final class MoodUITests: XCTestCase {
         let cleared = expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: pressed)
         wait(for: [cleared], timeout: 5)
     }
+
+    /// Leaving the page or the app must drop the highlight at once, even while
+    /// its timer is still running (stretched to 60s here), so coming back never
+    /// shows the last rating.
+    func testHighlightClearsWhenLeavingPageOrApp() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_MOOD_HIGHLIGHT_SECONDS"] = "60"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.swipeRight()
+
+        let button = app.buttons["mood-2"]
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        button.tap()
+        XCTAssertTrue(button.isSelected, "highlighted right after the press")
+
+        // Swipe to Home and back.
+        app.swipeLeft()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.swipeRight()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        XCTAssertFalse(button.isSelected, "swiping away clears the highlight")
+
+        // Background the app and bring it back.
+        button.tap()
+        XCTAssertTrue(button.isSelected)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertFalse(button.isSelected, "leaving the app clears the highlight")
+    }
 }

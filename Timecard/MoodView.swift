@@ -13,14 +13,28 @@ extension MoodLog {
 /// The mood page (left of Home): one button per rating, 5 at the top down to
 /// -5, each tap appended to `Timecard-Moods.csv` with the time it was pressed.
 /// Deliberately shows nothing about earlier ratings: a haptic and a brief
-/// (2-second) highlight of the pressed button confirm the tap.
+/// (2-second) highlight of the pressed button confirm the tap. The highlight
+/// is also dropped the moment the page is swiped away or the app leaves the
+/// foreground, so a returning visit never shows the last rating.
 struct MoodView: View {
+    /// Whether this is the page currently shown in the pager. The pager keeps
+    /// the view alive off-screen, so this (not appear/disappear) tracks leaving.
+    var isCurrentPage = true
     private let log = MoodLog.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// Bumped on every successful record, to fire the haptic.
     @State private var recordedCount = 0
     /// The button just pressed, highlighted until ``highlightDuration`` passes.
     @State private var highlighted: Int?
-    static let highlightDuration: Duration = .seconds(2)
+    static var highlightDuration: Duration {
+        // UI tests can stretch it, to check that leaving clears it early.
+        if UITestSupport.isRunning,
+           let seconds = ProcessInfo.processInfo.environment["UITEST_MOOD_HIGHLIGHT_SECONDS"]
+            .flatMap(Double.init) {
+            return .seconds(seconds)
+        }
+        return .seconds(2)
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -52,6 +66,13 @@ struct MoodView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.3)) { highlighted = nil }
         }
+        .onChange(of: isCurrentPage) { _, isCurrent in
+            if !isCurrent { clearHighlight() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // `.inactive` comes before the app-switcher snapshot is taken.
+            if phase != .active { clearHighlight() }
+        }
     }
 
     private func record(_ value: Int) {
@@ -64,6 +85,13 @@ struct MoodView: View {
         } catch {
             // Best-effort, like the other logs; the button just doesn't confirm.
         }
+    }
+
+    /// Drops the highlight immediately, with no fade.
+    private func clearHighlight() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { highlighted = nil }
     }
 
     /// Red for low, gray at 0, green for high.
