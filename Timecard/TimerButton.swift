@@ -61,9 +61,11 @@ struct TimerButton: View {
                         .opacity(0.8)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 72)
+            // Padding sits inside the 72pt minimum so a one-line timer is
+            // exactly as tall as a FolderCell; longer content still grows.
             .padding(.vertical, 8)
             .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 72)
             // Running timer: solid color. Idle: a light tint of the same color
             // so each timer's color is visible in both states.
             .background(isActive ? color : color.opacity(0.18))
