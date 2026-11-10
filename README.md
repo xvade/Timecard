@@ -45,7 +45,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   reassign it to another timer or **delete it — which stops the timer** and
   discards the run.
 - **Add a run by tapping a gap** — tapping blank space between two runs creates a
-  run filling that gap (assigned to the previous run's timer) and drops you into
+  run filling that gap (assigned to the next run's timer, the running timer if
+  that comes next, or the previous run's when nothing follows) and drops you into
   edit mode to adjust it. Tapping the open-ended past (before the first run) or
   the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is

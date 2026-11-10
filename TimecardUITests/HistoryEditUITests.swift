@@ -148,6 +148,10 @@ final class HistoryEditUITests: XCTestCase {
         // The new block is being edited; the existing Focus run is untouched.
         XCTAssertTrue(app.descendants(matching: .any)["event-Focus"].exists,
                       "the gap-fill is a new run, not the tapped neighbor")
+        // It takes the timer of the run *after* the gap (Email), not before (Focus).
+        XCTAssertTrue(app.staticTexts["Work/Email"].waitForExistence(timeout: 3),
+                      "the new block is labeled with the following run's timer")
+        XCTAssertFalse(app.staticTexts["Work/Focus"].exists)
     }
 
     /// Tapping the future (below the running timer / "now") does nothing.
