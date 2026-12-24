@@ -31,8 +31,14 @@ struct HistoryView: View {
 
     private let calendar = Calendar.current
 
-    /// Current time; refreshed on appear / foreground and when tapping "Now".
+    /// Current time; refreshed on appear / foreground, when tapping "Now", and
+    /// every ``clockInterval`` while the page is up, so the running block and
+    /// the "now" line keep moving and a new day appears at midnight.
     @State private var now = Date()
+    /// How often `now` is refreshed. At the closest zoom a minute is 40 points,
+    /// so this keeps the "now" line within a few points of the truth.
+    private static let clockInterval: TimeInterval = 15
+    private let clock = Timer.publish(every: HistoryView.clockInterval, tolerance: 2, on: .main, in: .common).autoconnect()
     /// Oldest day loaded (local midnight); extended as the user scrolls up.
     @State private var earliestDay = Calendar.current.date(
         byAdding: .day, value: -14, to: Calendar.current.startOfDay(for: Date())
@@ -137,6 +143,11 @@ struct HistoryView: View {
         .onAppear { now = Date() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
+        }
+        .onReceive(clock) { time in
+            // Not under a finger that is dragging a run's handle (the handle's
+            // limit is "now"), and not while the app isn't in front.
+            if scenePhase == .active, !isDraggingHandle { now = time }
         }
     }
 
@@ -263,7 +274,9 @@ private struct TimelineScrollView: UIViewRepresentable {
         /// SwiftUI binding except during a pinch, when this leads and the binding
         /// is updated on release.
         private var currentHourHeight: CGFloat = 56
-        private var lastDayCount = 0
+        /// The top of the timeline as of the last layout, to tell days added
+        /// above it (older days loaded) from days added below (midnight).
+        private var lastOrigin: Date?
         private var didInitialScroll = false
         private var lastScrollToNowToken = Int.min
         private var lastReportedTopDay = -1
@@ -347,12 +360,12 @@ private struct TimelineScrollView: UIViewRepresentable {
             relayout(width: scrollView.bounds.width)
 
             // Keep the viewport steady when older days are prepended at the top.
-            if lastDayCount > 0, geometry.days.count > lastDayCount {
-                let added = geometry.days.count - lastDayCount
-                // The previous top day is now day `added`; shift by its new start.
-                scrollView.contentOffset.y += CGFloat(geometry.startHours(ofDay: added)) * currentHourHeight
+            // (A day added at the bottom, at midnight, moves nothing.)
+            let addedAbove = geometry.hoursAddedAbove(lastOrigin)
+            if addedAbove > 0 {
+                scrollView.contentOffset.y += CGFloat(addedAbove) * currentHourHeight
             }
-            lastDayCount = geometry.days.count
+            lastOrigin = geometry.origin
 
             if !didInitialScroll {
                 didInitialScroll = true
@@ -603,11 +616,21 @@ private struct TimelineContent: View {
     /// is one block), clamped to the loaded range's top.
     private var timelineRuns: [TimelineRun] {
         HistoryLayout.timelineRuns(
-            from: store.entries, activeRun: store.activeRun, now: now,
+            from: visibleEntries, activeRun: store.activeRun, now: now,
             // The running block stays tall enough to tap at any zoom.
             minimumInProgressDuration: HistoryLayout.minimumInProgressDisplayDuration(hourHeight: Double(hourHeight)),
             notBefore: earliestDay, calendar: calendar
         )
+    }
+
+    /// The completed runs that fall in the windowed day range: only these are
+    /// turned into blocks on each layout pass, not the whole history.
+    private var visibleEntries: [TimeEntry] {
+        guard !visibleRange.isEmpty,
+              let from = geometry.date(atHours: geometry.startHours(ofDay: visibleRange.lowerBound)),
+              let to = geometry.date(atHours: geometry.startHours(ofDay: visibleRange.upperBound)),
+              from < to else { return [] }
+        return HistoryLayout.entries(store.entries, overlapping: from..<to)
     }
 
     /// Absolute Y (content coordinates) of `date` on the continuous timeline.

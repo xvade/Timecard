@@ -93,4 +93,30 @@ final class TimelineGeometryTests: XCTestCase {
         XCTAssertEqual(geometry.dayIndex(atHours: 5), 0)
         XCTAssertNil(geometry.date(atHours: 1))
     }
+
+    func testOnlyDaysAddedAtTheTopMoveTheView() {
+        let start = midnight(2026, 6, 10)
+        let before = TimelineGeometry(days: days(from: start, count: 5), calendar: calendar)
+
+        // Midnight passes: a day is added at the bottom. Nothing above moved.
+        let nextDay = TimelineGeometry(days: days(from: start, count: 6), calendar: calendar)
+        XCTAssertEqual(nextDay.hoursAddedAbove(before.origin), 0)
+
+        // Older days are loaded: the old top is now three days down.
+        let older = TimelineGeometry(days: days(from: midnight(2026, 6, 7), count: 8), calendar: calendar)
+        XCTAssertEqual(older.hoursAddedAbove(before.origin), 72)
+
+        // Both at once (older days loaded just as the day changed).
+        let both = TimelineGeometry(days: days(from: midnight(2026, 6, 7), count: 9), calendar: calendar)
+        XCTAssertEqual(both.hoursAddedAbove(before.origin), 72)
+
+        XCTAssertEqual(before.hoursAddedAbove(nil), 0, "the first layout has nothing to compare with")
+        XCTAssertEqual(before.hoursAddedAbove(older.origin), 0, "days taken away at the top are not days added")
+    }
+
+    func testDaysAddedAtTheTopAcrossFallBackCountTheExtraHour() {
+        let before = TimelineGeometry(days: days(from: midnight(2026, 11, 2), count: 2), calendar: calendar)
+        let older = TimelineGeometry(days: days(from: midnight(2026, 11, 1), count: 3), calendar: calendar)
+        XCTAssertEqual(older.hoursAddedAbove(before.origin), 25)
+    }
 }

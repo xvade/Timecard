@@ -32,6 +32,17 @@ enum UITestSupport {
         return storage
     }
 
+    /// Where a log file (moods, focus, meds) lives under UI test: a throwaway
+    /// file, or with `UITEST_LOGS=unwritable` a path in a folder that doesn't
+    /// exist, so that every write fails.
+    static func logURL(_ name: String) -> URL {
+        var directory = FileManager.default.temporaryDirectory
+        if ProcessInfo.processInfo.environment["UITEST_LOGS"] == "unwritable" {
+            directory.appendPathComponent("UITest-missing-\(UUID().uuidString)", isDirectory: true)
+        }
+        return directory.appendingPathComponent("UITest-\(name)-\(UUID().uuidString).csv")
+    }
+
     /// Stands in for the automatic backup under UI test: none, unless
     /// `UITEST_BACKUP=1`, which gives one holding the default seed (to reach the
     /// "a backup was found" offer together with `UITEST_SEED=empty`).

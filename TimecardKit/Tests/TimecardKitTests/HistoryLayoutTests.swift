@@ -236,4 +236,53 @@ final class TimelineRunsTests: XCTestCase {
         let runs = HistoryLayout.timelineRuns(from: [later, earlier], calendar: calendar)
         XCTAssertEqual(runs.map(\.timerName), ["A", "B"])
     }
+
+    // MARK: Looking up the runs in a window
+
+    func testEntriesOverlappingAWindowMatchesLookingAtEveryRun() {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func at(_ minutes: Int) -> Date { base.addingTimeInterval(Double(minutes) * 60) }
+        // Runs of mixed lengths with gaps, some touching: 0-10, 10-25, 40-41, 41-200, 300-310 …
+        var runs: [TimeEntry] = []
+        var cursor = 0
+        for index in 0..<200 {
+            let gap = [0, 0, 15, 3, 90][index % 5]
+            let length = [10, 15, 1, 159, 10, 700][index % 6]
+            cursor += gap
+            runs.append(TimeEntry(timerID: UUID(), timerName: "T", startedAt: at(cursor), stoppedAt: at(cursor + length)))
+            cursor += length
+        }
+        let end = cursor
+        for (from, to) in [(0, 1), (0, end), (-50, 0), (-50, 1), (9, 10), (10, 11), (25, 40), (26, 39),
+                           (41, 41 + 159), (end - 1, end + 10), (end, end + 10), (1000, 5000), (4321, 4322)] {
+            let window = at(from)..<at(to)
+            let expected = runs.filter { $0.stoppedAt > window.lowerBound && $0.startedAt < window.upperBound }
+            XCTAssertEqual(HistoryLayout.entries(runs, overlapping: window).map(\.id), expected.map(\.id),
+                           "window \(from)..<\(to)")
+        }
+        XCTAssertTrue(HistoryLayout.entries([], overlapping: at(0)..<at(10)).isEmpty)
+        // Runs that touch the window's edges are outside it.
+        XCTAssertEqual(HistoryLayout.entries(runs, overlapping: at(10)..<at(25)).count, 1)
+    }
+
+    func testARunLyingAcrossOthersIsStillFound() {
+        // Data that should not exist, but has: one run spanning months, with
+        // ordinary runs inside it. It must not drop out of the window.
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func day(_ days: Double) -> Date { base.addingTimeInterval(days * 86_400) }
+        let summer = TimeEntry(timerID: UUID(), timerName: "Admin", startedAt: day(0), stoppedAt: day(90))
+        let inside = (1...80).map {
+            TimeEntry(timerID: UUID(), timerName: "Work", startedAt: day(Double($0)), stoppedAt: day(Double($0) + 0.3))
+        }
+        let found = HistoryLayout.entries([summer] + inside, overlapping: day(60.5)..<day(61.5))
+        XCTAssertEqual(found.map(\.id), [summer.id, inside[60].id])
+    }
+
+    func testARunAcrossTheWholeWindowIsFound() {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let long = TimeEntry(timerID: UUID(), timerName: "Sleep",
+                             startedAt: base, stoppedAt: base.addingTimeInterval(5 * 86_400))
+        let window = base.addingTimeInterval(2 * 86_400)..<base.addingTimeInterval(3 * 86_400)
+        XCTAssertEqual(HistoryLayout.entries([long], overlapping: window).map(\.id), [long.id])
+    }
 }

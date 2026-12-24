@@ -82,6 +82,33 @@ final class MoodUITests: XCTestCase {
     /// Leaving the page or the app must drop the highlight at once, even while
     /// its timer is still running (stretched to 60s here), so coming back never
     /// shows the last rating.
+    /// A rating that can't be written is said so, and the button doesn't
+    /// light up as if it had been recorded.
+    func testARatingThatCannotBeSavedIsReported() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_LOGS"] = "unwritable"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10), "should be on Home")
+        app.swipeRight()
+
+        let mood = app.buttons["mood-3"]
+        XCTAssertTrue(mood.waitForExistence(timeout: 3))
+        mood.tap()
+        let alert = app.alerts["Couldn't Save"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "That mood rating was not recorded.")).firstMatch.exists)
+        alert.buttons["OK"].tap()
+        XCTAssertFalse(mood.isSelected, "not shown as recorded")
+
+        app.buttons["focus--2"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "That focus rating was not recorded.")).firstMatch.exists)
+        alert.buttons["OK"].tap()
+        XCTAssertFalse(app.buttons["focus--2"].isSelected)
+    }
+
     func testHighlightClearsWhenLeavingPageOrApp() throws {
         let app = XCUIApplication()
         app.launchEnvironment["UITEST"] = "1"

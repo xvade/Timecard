@@ -5,16 +5,14 @@ extension MoodLog {
     /// The app's mood log. UI tests get a throwaway file so they never touch
     /// real data.
     static let shared: MoodLog = UITestSupport.isRunning
-        ? MoodLog(url: FileManager.default.temporaryDirectory
-            .appendingPathComponent("UITest-Moods-\(UUID().uuidString).csv"))
+        ? MoodLog(url: UITestSupport.logURL("Moods"))
         : .documentsLog()
 }
 
 extension FocusLog {
     /// The app's focus log; a throwaway file under UI test, like the mood log.
     static let shared: FocusLog = UITestSupport.isRunning
-        ? FocusLog(url: FileManager.default.temporaryDirectory
-            .appendingPathComponent("UITest-Focus-\(UUID().uuidString).csv"))
+        ? FocusLog(url: UITestSupport.logURL("Focus"))
         : .documentsLog()
 }
 
@@ -35,6 +33,8 @@ struct MoodView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Bumped on every successful record, to fire the haptic.
     @State private var recordedCount = 0
+    /// A rating that couldn't be written, to tell the user about.
+    @State private var failure: String?
     /// The mood button just pressed, highlighted until ``highlightDuration`` passes.
     @State private var highlighted: Int?
     /// The focus button just pressed, likewise.
@@ -62,6 +62,14 @@ struct MoodView: View {
         }
         .padding()
         .sensoryFeedback(.success, trigger: recordedCount)
+        .alert(
+            "Couldn't Save",
+            isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
         .task(id: recordedCount) {
             // Restarts on every press, so only the latest press clears it.
             guard highlighted != nil || highlightedFocus != nil else { return }
@@ -119,7 +127,7 @@ struct MoodView: View {
             highlightedFocus = value
             recordedCount += 1
         } catch {
-            // Best-effort, like the mood log; the button just doesn't confirm.
+            failure = "That focus rating was not recorded. \(error.localizedDescription)"
         }
     }
 
@@ -131,7 +139,7 @@ struct MoodView: View {
             recordedCount += 1
             MoodActivityController.moodRecorded(at: entry.time)
         } catch {
-            // Best-effort, like the other logs; the button just doesn't confirm.
+            failure = "That mood rating was not recorded. \(error.localizedDescription)"
         }
     }
 
