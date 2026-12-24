@@ -58,8 +58,11 @@ There are two layers, and the split between them is strict:
     Changing the seed can break those tests. The seed is placed relative to "now": keep
     its runs from overlapping at any hour of the day. `UITEST_SEED=crowdedRoot` picks a
     root long enough to scroll and `UITEST_SEED=andTree` one with an "and" node
-    (`School`) and a folder of folders (`Projects`); `UITEST_STORAGE=unreadable` / `unwritable` makes loading /
-    saving fail, to reach the screens that report those failures.
+    (`School`) and a folder of folders (`Projects`), and `UITEST_SEED=empty` nothing at
+    all; `UITEST_BACKUP=1` gives the app an automatic backup to find (with `empty`:
+    the "A backup was found" card, `restore-found-backup`); `UITEST_STORAGE=unreadable` /
+    `unwritable` makes loading / saving fail, and `UITEST_LOGS=unwritable` every mood,
+    focus and med write, to reach the screens that report those failures.
   - Views find elements in UI tests by accessibility identifier (`timer-<leaf>`,
     `folder-<name>` (also an "and" node), `choice-<label>` (an option of an "and" node),
     `event-<leaf>`, `edit-…`, `mood-<value>`); keep them stable or
@@ -71,7 +74,10 @@ There are two layers, and the split between them is strict:
     not work out the and-or flow itself.
   - `EditTimersView` is the tree editor: one page per node (`EditNodePage`), pushed by
     node id. Leaves outside "and" nodes are edited as timers by path; inside, as options
-    by label.
+    by label. Name fields keep what is typed in local state and call the store once,
+    when the edit ends (Return, focus lost, row gone); color wells go through
+    `StoredColorPicker`, which hands the color over when picking pauses. Don't wire a
+    field or a picker straight to a store call: each call saves the whole document.
     The Change Timer picker in History still scrolls and uses `AdaptiveGrid` (an eager
     `Layout`). Neither uses `LazyVGrid`: the lazy grid lost its cells when its contents
     were swapped or the app was reopened.
@@ -127,8 +133,15 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
 - **Color belongs to a top-level group**: the color lives in `topLevelColors`, keyed by
   the first path component. Look it up with `store.color(for:)`. The per-timer `color`
   field is legacy and is used only for migration.
-- **Runs never overlap**: only one timer runs at a time. Edits clamp to neighboring runs
-  (`neighborBounds`).
+- **Runs never overlap and are kept in start order**: only one timer runs at a time.
+  Every new run goes in through the store's `insertEntry`; every edit is limited by
+  `RunEditing` (neighbors from `neighborBounds`, then the one-minute minimum, and the
+  neighbor wins when they conflict). History's handle drag uses the same `RunEditing`
+  calls, so what is dragged is what is stored. What is loaded, reloaded or restored
+  goes through `TimecardStore.normalized` (runs sorted; two timers on one path told
+  apart as `Name (2)`). Runs that already overlap in a file are not rewritten, so
+  code that reads `entries` (like `HistoryLayout.entries(_:overlapping:)`) must not
+  assume they can't.
 - **Sub-minute runs** (`minimumRecordedDuration` = 60s): `stopTimer` drops them.
   `startTimer` carries the short run's start time into the next run instead.
 - **Storage is forward-compatible**: the JSON has a `schemaVersion`, and decoding tolerates
@@ -145,7 +158,14 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   nothing, and the UI shows `LoadFailureView`. Never write user data from a store in that
   state; `reload()` is the retry. App Intents go through `AppStore.loadedForIntent()`.
 - **Save and backup failures are shown**, not swallowed: `lastSaveError` /
-  `lastBackupError` drive the warning band on Home.
+  `lastBackupError` drive the warning band on Home. A mood, focus or med row that
+  can't be written raises an alert; a location row, a line in Settings
+  (`LocationTracker.lastWriteError`).
+- **Copies are kept before data is replaced**, beside the data file:
+  `timecard-v1-…` (schema upgrade), `timecard-before-restore-…` (Restore),
+  `timecard-unreadable-…` (set aside), and `timecard-replaced-…` (a file
+  `FileTimecardStorage` didn't write was in the way of a save). The app saves when it
+  *leaves* `.active`, never on the way back in: `reload()` must see the file first.
 
 ## Gotchas
 

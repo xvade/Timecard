@@ -1,10 +1,9 @@
 import XCTest
 
 /// Drives the history screen's pinch-to-zoom with a real two-finger gesture
-/// (which `simctl` can't synthesize). At this baseline we only assert that the
-/// zoom changes the hour density (blocks grow/shrink) and that the timeline
-/// stays populated — keeping the pinch centered on the fingers is being rebuilt
-/// next, so there's no focal-centering assertion here yet.
+/// (which `simctl` can't synthesize). Asserts that the zoom changes the hour
+/// density (blocks grow/shrink), that the point under the fingers stays put,
+/// and that the timeline stays populated.
 final class HistoryZoomUITests: XCTestCase {
     private func launchedApp() -> XCUIApplication {
         let app = XCUIApplication()

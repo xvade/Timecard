@@ -117,41 +117,66 @@ Fixed in the bug-fix pass:
 - [x] `FileTimecardStorage` had no tests; no test covered a failed load or save
 - [x] README told you to recover by copying a backup over `timecard.json`, which the running app overwrites
 
-Open, data safety:
+Data safety (fixed on `review-fixes`):
 
-- [ ] a missing `timecard.json` with a good backup beside it starts the app empty without a word
-- [ ] Restore keeps no copy of the state it replaces (the dated copies only cover earlier days)
-- [ ] deleting the last remaining run leaves it in `Timecard-Backup.csv` (the writer skips empty histories)
-- [ ] a file copied over `timecard.json` while the app is in memory is overwritten by the next save
+- [x] a missing `timecard.json` with a good backup beside it starts the app empty without a word
+    - an app with no timers and no runs now looks at its automatic backup (the mirror, else the newest dated copy); if that holds anything, Home says "A backup was found", what it holds and from when, with **Restore This Backup**
+    - Decided without asking: it is offered, never restored by itself (an empty app can also be one you emptied on purpose)
+- [x] Restore keeps no copy of the state it replaces (the dated copies only cover earlier days)
+    - the data file as it was is copied to `timecard-before-restore-<date>-<time>.json` beside it; restoring that file undoes the restore
+    - Decided without asking: these copies are not cleaned up automatically (one per restore; delete them in Files)
+- [x] deleting the last remaining run leaves it in `Timecard-Backup.csv` (the writer skips empty histories)
+    - the CSV is brought down to its header when the app itself has seen the history emptied; an app that *starts* empty still leaves an existing CSV alone
+- [x] a file copied over `timecard.json` while the app is in memory is overwritten by the next save
+    - found the cause of half of it: coming back to the foreground the app saved (on `inactive`) just before it re-read the file, so anything put there in the background was always overwritten. It now saves only on the way out.
+    - and if the file on disk is not the one the app last read or wrote when a save comes, it is first copied to `timecard-replaced-<date>-<time>.json`
+    - Decided without asking: a file copied in while the app is in the background is now picked up when the app comes forward (that is what the re-read was written for); Restore is still the recommended way
 
-Open, wrong behavior:
+Wrong behavior (fixed on `review-fixes` unless noted):
 
-- [ ] editing a timer's name renames it on every keystroke, and the field holds the full path: backspacing `Work/Email` to `Work/` turns the timer into a root timer "Work" and the row vanishes mid-edit (`main` now refuses a name another timer has, fb575bb, but not a name that is a folder; adding one is refused, bca53f8)
-- [ ] typing through an existing group's name takes that group's color, and a `topLevelColors` key is left behind for each intermediate name (also skews the "distinct color" pick)
+- [x] editing a timer's name renames it on every keystroke, and the field holds the full path: backspacing `Work/Email` to `Work/` turns the timer into a root timer "Work" and the row vanishes mid-edit (`main` now refuses a name another timer has, fb575bb, but not a name that is a folder; adding one is refused, bca53f8)
+    - the name being typed stays in the field; the timer (or folder, or option) is renamed on Return, on leaving the field, or when the page closes. A name that can't be used is explained while typing and dropped when the edit ends.
+- [x] typing through an existing group's name takes that group's color, and a `topLevelColors` key is left behind for each intermediate name (also skews the "distinct color" pick)
+    - no intermediate names any more; and a new group now takes the first palette color no *current* group has, so leftover entries can't skew it
+    - Decided without asking: colors remembered for names no longer in use are kept (old runs in History are drawn with them)
 - [x] History is drawn an hour off after a daylight-saving change — already fixed on `main` (5200d17, `TimelineGeometry`)
-- [ ] History jumps by a day if left open across midnight (any increase in day count is treated as days added at the top) — from reading, not run
-- [ ] `now` in History is only refreshed on appear / foreground / "Now", so the running block and the red line stand still
-- [ ] runs can be made to overlap: `updateEntry` checks no neighbors, and the drag clamp applies the one-minute minimum after the neighbor limit (the new `updateActiveRunStart` does the same: a running timer started under a minute after the previous run ended can be pulled back over it)
-- [ ] a gap fill is assigned to a neighboring run's timer even if that timer has been deleted
-- [ ] restored or reloaded data is not checked for two timers on one path (noted in the old `CLAUDE.md`)
-- [ ] a mood, focus or location row that can't be written is dropped without a word (`MoodView.record`, `MoodView.recordFocus`, `LocationTracker.record`); the new med page does show a failed write
+- [x] History jumps by a day if left open across midnight (any increase in day count is treated as days added at the top) — from reading, not run
+    - the view now moves only by what was added above the old top (`TimelineGeometry.hoursAddedAbove`); unit-tested, not watched across a real midnight
+- [x] `now` in History is only refreshed on appear / foreground / "Now", so the running block and the red line stand still
+    - refreshed every 15 seconds while History is up (not during a handle drag)
+- [x] runs can be made to overlap: `updateEntry` checks no neighbors, and the drag clamp applies the one-minute minimum after the neighbor limit (the new `updateActiveRunStart` does the same: a running timer started under a minute after the previous run ended can be pulled back over it)
+    - one set of limits (`RunEditing`), used by the store for every edit and by History while dragging
+    - Decided without asking: when the two conflict, the neighboring run wins over the one-minute minimum (a run squeezed into a 30-second gap stays 30 seconds)
+    - not done: runs that already overlap in your data are left as they are (nothing rewrites history on load); they are still drawn, so they can be found and fixed by hand
+- [x] a gap fill is assigned to a neighboring run's timer even if that timer has been deleted
+    - Decided without asking: it takes the run after the gap if that timer still exists, else the run before; only if both are gone does it use a deleted timer's name
+- [x] restored or reloaded data is not checked for two timers on one path (noted in the old `CLAUDE.md`)
+    - Decided without asking: on load, reload and restore the later one is renamed `Name (2)`, `Name (3)`…; both keep their ids and history. Nothing is merged or deleted.
+- [x] a mood, focus or location row that can't be written is dropped without a word (`MoodView.record`, `MoodView.recordFocus`, `LocationTracker.record`); the new med page does show a failed write
+    - mood and focus: a "Couldn't Save" alert, and the button doesn't light up
+    - Decided without asking: a location that can't be written is shown in Settings (red, under the tracking switch), not on Home; it clears once one is written again
 - [x] a folder's position is not stored: it sits at its earliest timer, so deleting that timer moves the folder — fixed by the and-or tree: a folder is a node with its own place among its siblings
-- [ ] `entries` is documented as sorted by start, but gap fills are appended
+- [x] `entries` is documented as sorted by start, but gap fills are appended
+    - every run goes in through one sorted insert, and what is loaded is sorted
 
-Open, performance and upkeep:
+Performance and upkeep (fixed on `review-fixes`):
 
-- [ ] every change re-encodes the whole document and rebuilds the whole CSV on the main thread, per keystroke and per color-picker tick (about 84 ms per keystroke at 10,000 runs on this Mac)
-- [ ] pinch zoom maps and sorts all history every frame (about 17 ms at 10,000 runs)
-- [ ] `testInsideFolderOffersOneInheritedColorControl` never checks that the rows lack a color control
-- [ ] dead code: `neighborBounds(now:)` ignores `now`; `exportCSV()` has no callers (`syncBrowsePathAfterRename` was removed with the path bar)
+- [x] every change re-encodes the whole document and rebuilds the whole CSV on the main thread, per keystroke and per color-picker tick (about 84 ms per keystroke at 10,000 runs on this Mac)
+    - no more saves per keystroke (rename when the edit ends) or per color-picker tick (the color is handed over when picking pauses for 0.3 s); the CSV backup is only rewritten when the runs changed
+    - Decided without asking: a real change is still saved on the main thread before the call returns. Moving saves to the background would let the app be suspended with a change unsaved, and that trade is yours to make.
+- [x] pinch zoom maps and sorts all history every frame (about 17 ms at 10,000 runs)
+    - only the runs in the days being drawn are placed: about 30 ms down to about 1 ms per pass at 10,000 runs (debug build, this Mac)
+- [x] `testInsideFolderOffersOneInheritedColorControl` never checks that the rows lack a color control
+- [x] dead code: `neighborBounds(now:)` ignores `now`; `exportCSV()` has no callers (`syncBrowsePathAfterRename` was removed with the path bar)
 
 For the and-or tree (what the new model should make impossible):
 
 - [x] nodes with a stable id, one parent, an ordered child list; renaming changes a label only (`renameNode`), moving is a separate operation
     - not done: a color per node (color stays per top-level group)
-- [ ] runs reference node ids only; deleting a node that has history archives it
-    - not done, on purpose: you chose "each combination is a timer", so a run keeps one `timerID`; the combination records which options it is made of
-- [ ] one kit function for every run insert and edit, keeping runs sorted and rejecting overlaps
+- runs reference node ids only; deleting a node that has history archives it
+    - not doing, following your answer "each combination is a timer": a run keeps one `timerID`, and the combination records which options it is made of. Say if you want it after all.
+- [x] one kit function for every run insert and edit, keeping runs sorted and rejecting overlaps
+    - `insertEntry` (sorted) for every new run; `RunEditing` for every edit
 - [x] bump `schemaVersion`, and keep an untouched copy of the v1 file before converting
 
 ## Noticed while reading the repo (added by Claude, not yet prioritized)
@@ -159,5 +184,7 @@ For the and-or tree (what the new model should make impossible):
 - [x] UI-test seed depends on the time of day: `UITestSupport.seed()` pins "Overnight" to 23:30–00:30 but places the other runs relative to now, so for a few hours after midnight the seeded runs overlap
 - [x] compiler warnings under Xcode 27.3: `ContentView.swift` used Combine types without importing Combine; `BackupWriter.swift` had an unused `try?` result
 - [ ] README says no signing team is committed, but `project.pbxproj` has `DEVELOPMENT_TEAM` set
-- [ ] dead code: `HistoryLayout.events` / `DayEvent` and `TimecardStore.moveTimers` are only used by their tests
-- [ ] stale doc comment: `HistoryZoomUITests` header says there is no focal-centering assertion
+    - **needs you**: either the README is wrong or the team id should come out of the project. The second is a signing setting, which I don't change without being asked, so neither file was touched.
+- `HistoryLayout.events` / `DayEvent` and `TimecardStore.moveTimers` are only used by their tests
+    - left in place: they are yours, with your tests. Say if you want them removed.
+- [x] stale doc comment: `HistoryZoomUITests` header says there is no focal-centering assertion
