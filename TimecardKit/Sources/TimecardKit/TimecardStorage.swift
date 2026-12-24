@@ -36,9 +36,32 @@ public extension TimecardStorage {
 /// Writes are atomic so a crash mid-save can't corrupt the file. Dates are
 /// encoded losslessly (as their native numeric form) so values round-trip
 /// exactly; the human-readable formatting lives in the CSV export instead.
+///
+/// The file can be replaced behind the app's back (copied over in the Files
+/// app, restored by a sync tool). The storage remembers what the file looked
+/// like when it last read or wrote it; if it looks different when the next save
+/// comes, the file found there is first copied aside
+/// (`<name>-replaced-<date>-<time>.<ext>`), so a save never silently destroys
+/// a file this app didn't write.
 public final class FileTimecardStorage: TimecardStorage {
     private let url: URL
     private let decoder = JSONDecoder()
+
+    /// What the file looked like when this storage last touched it.
+    private enum Seen: Equatable {
+        /// Not read or written yet: nothing to compare with.
+        case unknown
+        case missing
+        case file(modified: Date, size: Int)
+    }
+    private var lastSeen = Seen.unknown
+
+    private func currentState() -> Seen {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attributes[.modificationDate] as? Date,
+              let size = (attributes[.size] as? NSNumber)?.intValue else { return .missing }
+        return .file(modified: modified, size: size)
+    }
 
     public init(url: URL) {
         self.url = url
@@ -53,14 +76,25 @@ public final class FileTimecardStorage: TimecardStorage {
 
     public func load() throws -> TimecardData {
         guard FileManager.default.fileExists(atPath: url.path) else {
+            lastSeen = .missing
             return TimecardData()
         }
+        let state = currentState()
         let raw = try Data(contentsOf: url)
-        return try decoder.decode(TimecardData.self, from: raw)
+        let decoded = try decoder.decode(TimecardData.self, from: raw)
+        lastSeen = state
+        return decoded
     }
 
     public func save(_ data: TimecardData) throws {
-        try data.encodedJSON().write(to: url, options: .atomic)
+        let encoded = try data.encodedJSON()
+        // A file this storage didn't leave there: keep it before writing.
+        let state = currentState()
+        if lastSeen != .unknown, state != .missing, state != lastSeen {
+            try FileManager.default.copyItem(at: url, to: sibling(tagged: "replaced"))
+        }
+        try encoded.write(to: url, options: .atomic)
+        lastSeen = currentState()
     }
 
     /// Renames the file to `<name>-unreadable-<yyyyMMdd-HHmmss>.<ext>` beside
@@ -68,6 +102,7 @@ public final class FileTimecardStorage: TimecardStorage {
     public func setAsideStoredData() throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try FileManager.default.moveItem(at: url, to: sibling(tagged: "unreadable"))
+        lastSeen = .missing
     }
 
     /// Copies the file to `<name>-<tag>-<yyyyMMdd-HHmmss>.<ext>` beside itself.

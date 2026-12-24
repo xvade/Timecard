@@ -392,7 +392,20 @@ public final class TimecardStore: ObservableObject {
     ///
     /// A timer that was running when the backup was made resumes from its
     /// original start, however long ago that was.
+    ///
+    /// What is being replaced is kept: a copy of the stored data as it was just
+    /// before the restore is left beside it (`…-before-restore-<date>-<time>`),
+    /// so a restore of the wrong file can be undone by restoring that copy.
     public func restore(_ restored: TimecardData) {
+        if loadError == nil, !data.isEmpty {
+            do {
+                try storage.keepCopyOfStoredData(tag: "before-restore")
+            } catch {
+                // The user has confirmed the restore; it goes ahead, and the
+                // missing copy is reported like any other backup failure.
+                lastBackupError = error
+            }
+        }
         replaceData(with: restored)
     }
 

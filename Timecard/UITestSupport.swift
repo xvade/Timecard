@@ -32,12 +32,21 @@ enum UITestSupport {
         return storage
     }
 
+    /// Stands in for the automatic backup under UI test: none, unless
+    /// `UITEST_BACKUP=1`, which gives one holding the default seed (to reach the
+    /// "a backup was found" offer together with `UITEST_SEED=empty`).
+    static func launchBackup() -> (data: TimecardData, savedAt: Date?)? {
+        guard ProcessInfo.processInfo.environment["UITEST_BACKUP"] == "1" else { return nil }
+        return (seed(), Date().addingTimeInterval(-3600))
+    }
+
     /// The data the app starts with under UI test. `UITEST_SEED` picks a variant;
     /// unset (or unknown) gives the default ``seed(now:)``.
     static func launchSeed() -> TimecardData {
         switch ProcessInfo.processInfo.environment["UITEST_SEED"] {
         case "crowdedRoot": return crowdedRootSeed()
         case "andTree": return andTreeSeed()
+        case "empty": return TimecardData()
         default: return seed()
         }
     }

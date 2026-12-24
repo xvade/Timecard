@@ -27,6 +27,17 @@ enum AppStore {
         shared.loadError == nil || shared.reload() ? shared : nil
     }
 
+    /// The automatic JSON backup (the mirror and its dated copies).
+    private static let jsonBackup = JSONFileBackupWriter.documentsBackup()
+
+    /// The newest automatic backup with something in it, for offering a restore
+    /// when the app has no data at all (its data file is gone but the backups
+    /// beside it are not). `nil` when there is none.
+    static func newestBackup() -> (data: TimecardData, savedAt: Date?)? {
+        if UITestSupport.isRunning { return UITestSupport.launchBackup() }
+        return jsonBackup.newestBackup()
+    }
+
     private static func make() -> TimecardStore {
         // UI tests launch with deterministic, in-memory data (no disk, no
         // backups) so gesture tests like history pinch-zoom stay reproducible.
@@ -37,7 +48,7 @@ enum AppStore {
             storage: FileTimecardStorage.documentsStore(),
             backupWriter: CompositeBackupWriter([
                 CSVFileBackupWriter.documentsBackup(),
-                JSONFileBackupWriter.documentsBackup(),
+                jsonBackup,
             ])
         )
     }
