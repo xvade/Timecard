@@ -22,7 +22,7 @@ struct TimecardApp: App {
         // backups) so gesture tests like history pinch-zoom are reproducible.
         if UITestSupport.isRunning {
             _store = StateObject(wrappedValue: TimecardStore(
-                storage: InMemoryTimecardStorage(initial: UITestSupport.seed())
+                storage: InMemoryTimecardStorage(initial: UITestSupport.launchSeed())
             ))
         } else {
             _store = StateObject(wrappedValue: TimecardStore(

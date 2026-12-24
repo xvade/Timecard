@@ -10,6 +10,24 @@ enum UITestSupport {
         ProcessInfo.processInfo.environment["UITEST"] == "1"
     }
 
+    /// The data the app starts with under UI test. `UITEST_SEED` picks a variant;
+    /// unset (or unknown) gives the default ``seed(now:)``.
+    static func launchSeed() -> TimecardData {
+        switch ProcessInfo.processInfo.environment["UITEST_SEED"] {
+        case "crowdedRoot": return crowdedRootSeed()
+        default: return seed()
+        }
+    }
+
+    /// A root crowded enough to scroll, ending in a folder ("Solo") that holds a
+    /// single timer ("Only"), for checking that a short folder opened from the
+    /// bottom of a scrolled grid shows its contents.
+    static func crowdedRootSeed(now: Date = Date()) -> TimecardData {
+        var timers = (1...30).map { TimerDefinition(name: String(format: "Timer %02d", $0), createdAt: now) }
+        timers.append(TimerDefinition(name: "Solo/Only", createdAt: now))
+        return TimecardData(timers: timers)
+    }
+
     /// A fixed set of foldered timers plus a few runs today, anchored to "now"
     /// so the recent blocks are on screen after the initial scroll. Includes a
     /// distinctive two-hour "Focus" run (accessibility id `event-Focus`) that

@@ -83,6 +83,11 @@ struct HomeView: View {
                         folderBrowser
                     }
                 }
+                // A new scroll view for each folder (and for search results), so
+                // every folder opens at its top. Reusing one scroll view let the
+                // previous folder's scroll position carry into the next, which
+                // could leave a short folder scrolled out of sight.
+                .id(isSearching ? GridPage.search : GridPage.folder(browsePath))
 
                 StopButton()
                     .padding()
@@ -254,8 +259,8 @@ struct HomeView: View {
         }
     }
 
-    /// The contents of the folder currently being browsed: subfolders first,
-    /// then the timers directly inside it.
+    /// The contents of the folder currently being browsed: its subfolders and
+    /// the timers directly inside it, interleaved in their stored order.
     private var folderBrowser: some View {
         let contents = store.contents(ofFolder: browsePath)
         return Group {
@@ -271,7 +276,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 64)
             } else {
-                LazyVGrid(columns: gridColumns, spacing: 12) {
+                AdaptiveGrid {
                     ForEach(contents.items) { item in
                         switch item {
                         case .subfolder(let name):
@@ -312,7 +317,7 @@ struct HomeView: View {
                 .padding(.top, 64)
                 .padding(.horizontal)
             } else {
-                LazyVGrid(columns: gridColumns, spacing: 12) {
+                AdaptiveGrid {
                     ForEach(matches) { timer in
                         timerButton(for: timer, showsFolderPath: true)
                     }
@@ -320,10 +325,6 @@ struct HomeView: View {
                 .padding()
             }
         }
-    }
-
-    private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 150), spacing: 12)]
     }
 
     /// A timer button wired to start its timer on tap.
@@ -437,6 +438,13 @@ struct HomeView: View {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         return formatter
     }()
+}
+
+/// What the home grid is showing, used as the scroll view's identity so each
+/// folder (and the search results) gets a scroll view of its own.
+private enum GridPage: Hashable {
+    case folder([String])
+    case search
 }
 
 /// Identifiable wrapper so a freshly generated export file can drive a
