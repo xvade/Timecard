@@ -13,6 +13,7 @@
 		AA0000000000000000000045 /* ActiveTimerHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000044 /* ActiveTimerHeader.swift */; };
 		AA0000000000000000000047 /* TimerButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000046 /* TimerButton.swift */; };
 		AA000000000000000000006D /* PagedGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000006C /* PagedGrid.swift */; };
+		AA000000000000000000006F /* MedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000006E /* MedView.swift */; };
 		AA000000000000000000004B /* EditTimersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000004A /* EditTimersView.swift */; };
 		AA000000000000000000004D /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000004C /* ShareSheet.swift */; };
 		AA000000000000000000004F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000004E /* Assets.xcassets */; };
@@ -34,6 +35,7 @@
 		BB0000000000000000000051 /* MoodUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000050 /* MoodUITests.swift */; };
 		BB0000000000000000000055 /* HomeLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000054 /* HomeLayoutUITests.swift */; };
 		BB0000000000000000000057 /* AndTreeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000056 /* AndTreeUITests.swift */; };
+		BB0000000000000000000059 /* MedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000058 /* MedUITests.swift */; };
 		BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* HistoryMidnightUITests.swift */; };
 		BB000000000000000000001E /* FolderBrowserUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001D /* FolderBrowserUITests.swift */; };
 		BB000000000000000000001C /* DataSafetyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001B /* DataSafetyUITests.swift */; };
@@ -83,6 +85,7 @@
 		AA0000000000000000000044 /* ActiveTimerHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveTimerHeader.swift; sourceTree = "<group>"; };
 		AA0000000000000000000046 /* TimerButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerButton.swift; sourceTree = "<group>"; };
 		AA000000000000000000006C /* PagedGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagedGrid.swift; sourceTree = "<group>"; };
+		AA000000000000000000006E /* MedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedView.swift; sourceTree = "<group>"; };
 		AA000000000000000000004A /* EditTimersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditTimersView.swift; sourceTree = "<group>"; };
 		AA000000000000000000004C /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
 		AA000000000000000000004E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -105,6 +108,7 @@
 		BB0000000000000000000050 /* MoodUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000054 /* HomeLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000056 /* AndTreeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndTreeUITests.swift; sourceTree = "<group>"; };
+		BB0000000000000000000058 /* MedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000017 /* HistoryMidnightUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMidnightUITests.swift; sourceTree = "<group>"; };
 		BB000000000000000000001D /* FolderBrowserUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderBrowserUITests.swift; sourceTree = "<group>"; };
 		BB000000000000000000001B /* DataSafetyUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSafetyUITests.swift; sourceTree = "<group>"; };
@@ -170,6 +174,7 @@
 				AA0000000000000000000044 /* ActiveTimerHeader.swift */,
 				AA0000000000000000000046 /* TimerButton.swift */,
 				AA000000000000000000006C /* PagedGrid.swift */,
+				AA000000000000000000006E /* MedView.swift */,
 				AA000000000000000000004A /* EditTimersView.swift */,
 				AA000000000000000000004C /* ShareSheet.swift */,
 				AA0000000000000000000050 /* PreviewSupport.swift */,
@@ -199,6 +204,7 @@
 				BB0000000000000000000050 /* MoodUITests.swift */,
 				BB0000000000000000000054 /* HomeLayoutUITests.swift */,
 				BB0000000000000000000056 /* AndTreeUITests.swift */,
+				BB0000000000000000000058 /* MedUITests.swift */,
 				BB0000000000000000000017 /* HistoryMidnightUITests.swift */,
 				BB000000000000000000001D /* FolderBrowserUITests.swift */,
 				BB000000000000000000001B /* DataSafetyUITests.swift */,
@@ -349,6 +355,7 @@
 				AA0000000000000000000045 /* ActiveTimerHeader.swift in Sources */,
 				AA0000000000000000000047 /* TimerButton.swift in Sources */,
 				AA000000000000000000006D /* PagedGrid.swift in Sources */,
+				AA000000000000000000006F /* MedView.swift in Sources */,
 				AA000000000000000000004B /* EditTimersView.swift in Sources */,
 				AA000000000000000000004D /* ShareSheet.swift in Sources */,
 				AA0000000000000000000051 /* PreviewSupport.swift in Sources */,
@@ -378,6 +385,7 @@
 				BB0000000000000000000051 /* MoodUITests.swift in Sources */,
 				BB0000000000000000000055 /* HomeLayoutUITests.swift in Sources */,
 				BB0000000000000000000057 /* AndTreeUITests.swift in Sources */,
+				BB0000000000000000000059 /* MedUITests.swift in Sources */,
 				BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */,
 				BB000000000000000000001E /* FolderBrowserUITests.swift in Sources */,
 				BB000000000000000000001C /* DataSafetyUITests.swift in Sources */,

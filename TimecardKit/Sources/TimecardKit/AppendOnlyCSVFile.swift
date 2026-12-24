@@ -2,7 +2,7 @@ import Foundation
 
 /// A CSV file that only ever grows: created with its header on the first
 /// append, then extended one row at a time. Backs the logs that accumulate
-/// outside ``TimecardData`` (locations, moods), where rewriting the whole
+/// outside ``TimecardData`` (locations, moods, focus, meds), where rewriting the whole
 /// document on every change — as the store does — would be wasteful.
 public final class AppendOnlyCSVFile {
     public let url: URL
@@ -41,6 +41,14 @@ public final class AppendOnlyCSVFile {
             .split(whereSeparator: \.isNewline)
             .dropFirst()
             .map(String.init)
+    }
+
+    /// Replaces every data row with `rows`, keeping the header. The one
+    /// exception to "only ever grows": it exists so the med log's latest entry
+    /// can be corrected. Written atomically, so a failure leaves the old file.
+    public func replaceRows(_ rows: [String]) throws {
+        let text = ([header] + rows).map { $0 + "\n" }.joined()
+        try text.write(to: url, atomically: true, encoding: .utf8)
     }
 
     /// Copies the file to `destination`, replacing anything there. With nothing

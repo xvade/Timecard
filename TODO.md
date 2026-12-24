@@ -70,13 +70,23 @@ first pass had been made against the older `main`.
 
 ## Features to add
 
-- [ ] Med tracking
-    - [ ] swipe down on the header to get to it, swipe up on its page to go back
-    - [ ] give me 0mg, 40mg, and 50mg options
-    - [ ] show me the most recent tracked entry, let me delete it or edit its date/time
-- [ ] focus tracking
-    - [ ] in the mood tracking screen (left half), -5 to 5, give it its own file
-        - the mood screen exists on `main` (6b96dc7): full width, appending to `Timecard-Moods.csv`
+- [x] Med tracking
+    - [x] swipe down on the header to get to it, swipe up on its page to go back
+        - the page slides down over Home; a handle at the bottom ("Swipe up to go back") can also be tapped
+    - [x] give me 0mg, 40mg, and 50mg options
+        - each tap records that dose and the time to `Timecard-Meds.csv` (columns `time`, `dose_mg`), in Files › On My iPhone › Timecard and in Export…
+    - [x] show me the most recent tracked entry, let me delete it or edit its date/time
+        - Delete asks first, then shows the entry before it; the date and time can't be set in the future
+    - Decided without asking (you were asleep), easy to change:
+        - recording a dose leaves you on the med page (it doesn't go back by itself)
+        - if you move the latest entry to before an earlier dose, the file stays in time order, so that other dose becomes "most recent"
+        - only the most recent entry can be changed in the app; older ones only by editing the CSV
+        - no reminder, no Lock Screen banner, no Shortcut for meds
+- [x] focus tracking
+    - [x] in the mood tracking screen (left half), -5 to 5, give it its own file
+        - focus is the left half and mood the right, same buttons; focus goes to `Timecard-Focus.csv` (columns `time`, `focus`), also in Export…
+        - like mood, nothing about past focus ratings is shown, only the 2-second highlight
+        - Decided without asking: focus buttons are blue / gray / orange so the halves can't be confused; the Lock Screen banner still counts from the last *mood* rating only
 
 ## From the adversarial review (Opus, 2026-12-24)
 

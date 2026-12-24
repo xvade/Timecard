@@ -82,12 +82,20 @@ There are two layers, and the split between them is strict:
     entirely: samples are appended straight to `Timecard-Locations.csv` through
     `TimecardKit/LocationLog.swift`, and its settings live in `UserDefaults`, not
     `TimecardData`.
-  - `MoodView` (the page left of Home; `ContentView` pages are Mood ⟷ Home ⟷ History) appends
-    to `Timecard-Moods.csv` via `MoodLog.shared`, which is a throwaway temp file under
-    `UITEST=1`. Like locations, moods stay out of `TimecardData`. **Export…** uses
-    `DataExport.writeFolder` to put all three CSVs in one shared folder. The page never displays
+  - `MoodView` (the page left of Home; `ContentView` pages are Mood ⟷ Home ⟷ History) is two
+    halves: focus on the left (`focus-<value>`, appended to `Timecard-Focus.csv` via
+    `FocusLog.shared`) and mood on the right (`mood-<value>`, `Timecard-Moods.csv` via
+    `MoodLog.shared`). Both logs are throwaway temp files under `UITEST=1`. Like
+    locations, they stay out of `TimecardData`. **Export…** uses
+    `DataExport.writeFolder` to put all five CSVs in one shared folder. The page never displays
     past ratings, by request: only a 2-second highlight of the button just pressed, cleared
     at once when the page loses focus (`isCurrentPage`) or the app leaves `.active`.
+  - `MedView` is not a pager page: `ContentView` slides it down over the pager when
+    Home's header (`timer-header`) is swiped down, and a swipe up or `med-close` puts it
+    away. It appends to `Timecard-Meds.csv` via `MedLog.shared` (a temp file under
+    `UITEST=1`). Unlike the mood page it shows the most recent entry, by request, and
+    lets that one entry be deleted or re-timed (`MedLog.removeLast` / `updateLast`,
+    which rewrite the file and keep it in time order). A failed write is shown in an alert.
   - The mood Live Activity (Lock Screen banner showing time since the last rating) is
     drawn by the `TimecardWidgets` app-extension target. `MoodActivityAttributes.swift`
     lives in `TimecardWidgets/` but is compiled into **both** targets.

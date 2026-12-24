@@ -1,20 +1,25 @@
 import Foundation
 
 /// The single "Export" bundle: one folder holding every CSV the app keeps —
-/// completed runs, the location log, and the mood log. Each file is always
-/// present (header-only when empty) so the folder's shape never varies.
+/// completed runs, the location log, the mood log, and (when given) the focus
+/// and med logs. Each file is always present (header-only when empty) so the
+/// folder's shape never varies.
 public enum DataExport {
     public static let runsFilename = "Timecard-Runs.csv"
     public static let locationsFilename = "Timecard-Locations.csv"
     public static let moodsFilename = "Timecard-Moods.csv"
+    public static let focusFilename = "Timecard-Focus.csv"
+    public static let medsFilename = "Timecard-Meds.csv"
 
-    /// Writes the three CSVs into `folder`, replacing the folder if it exists.
+    /// Writes the CSVs into `folder`, replacing the folder if it exists.
     @discardableResult
     public static func writeFolder(
         at folder: URL,
         entries: [TimeEntry],
         locations: LocationLog,
         moods: MoodLog,
+        focus: FocusLog? = nil,
+        meds: MedLog? = nil,
         dateFormatter: ISO8601DateFormatter = .timecardDefault
     ) throws -> URL {
         let fileManager = FileManager.default
@@ -29,6 +34,8 @@ public enum DataExport {
         )
         try locations.exportCopy(to: folder.appendingPathComponent(locationsFilename))
         try moods.exportCopy(to: folder.appendingPathComponent(moodsFilename))
+        try focus?.exportCopy(to: folder.appendingPathComponent(focusFilename))
+        try meds?.exportCopy(to: folder.appendingPathComponent(medsFilename))
         return folder
     }
 }

@@ -118,10 +118,20 @@ timer to switch to it, and export your history as CSV to your laptop.
   `Personal/Standup`) is fine. A new timer can't take a folder's path either
   (no `Work` timer beside a `Work` folder). Deleting a folder that has anything
   in it asks first.
-- **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
-  tap records the rating and the time to its own CSV. A haptic and a 2-second
-  highlight on the pressed button confirm it. The highlight vanishes at once if
-  you swipe away or leave the app, so the app never shows past ratings.
+- **Mood and focus** — swipe right from Home for a page in two halves: **focus**
+  on the left and **mood** on the right, each eleven buttons, 5 at the top down
+  to -5. Each tap records the rating and the time, focus to `Timecard-Focus.csv`
+  and mood to `Timecard-Moods.csv`. A haptic and a 2-second highlight on the
+  pressed button confirm it. The highlight vanishes at once if you swipe away
+  or leave the app, so the app never shows past ratings.
+- **Meds** — swipe down on the header (the running timer and clock) on Home to
+  pull down the med page; swipe up on it (or tap the handle at the bottom) to go
+  back. Three buttons, **0 mg**, **40 mg** and **50 mg**, each record that dose
+  and the time to `Timecard-Meds.csv`. Under them is the **most recent** entry:
+  its dose, its date and time (tap either to change it; not into the future),
+  and **Delete** (asks first). Deleting shows the entry before it. If you move
+  an entry's time to before an earlier dose, that earlier-recorded dose becomes
+  the most recent one. Older entries aren't shown or editable in the app.
 - **Mood Lock Screen banner** — a Live Activity on the Lock Screen (and in the
   Dynamic Island) counts the time since your last mood rating. It shows only the
   elapsed time, never the rating. iOS caps a Live Activity at 8 hours (plus up
@@ -130,8 +140,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   (if the current one is over an hour old). Open the app or rate your mood at
   least every ~8 hours and it never disappears. Turn it off in iOS Settings ›
   Timecard › Live Activities.
-- **Export** — **Export…** (top-right menu) shares a folder holding all three
-  CSVs (runs, locations, moods) via AirDrop, "Save to Files", etc. **Export
+- **Export** — **Export…** (top-right menu) shares a folder holding all five
+  CSVs (runs, locations, moods, focus, meds) via AirDrop, "Save to Files", etc. **Export
   JSON…** shares the complete timecard state (timers, colors, order, runs, the
   running timer) as one JSON file. See below.
 - **Location tracking** — records your position constantly in the background
@@ -186,7 +196,8 @@ Timecard/
 │   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
 │   ├── LocationTracker.swift  #   Background CLLocationManager -> location log
 │   ├── SettingsView.swift     #   Location on/off + recording frequency
-│   ├── MoodView.swift         #   Mood page: -5…5 buttons -> mood log
+│   ├── MoodView.swift         #   Mood page: focus (left) and mood (right), -5…5 buttons -> their logs
+│   ├── MedView.swift          #   Med page (pulled down from Home's header): doses, latest entry
 │   ├── MoodActivityController.swift # Starts/refreshes the mood Live Activity
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 ├── TimecardWidgets/           # Widget extension: draws the mood Live Activity
@@ -209,6 +220,8 @@ Timecard/
     │   ├── BackupWriter.swift #   Auto-backup: CSV history + JSON snapshot + dated daily copies
     │   ├── LocationLog.swift  #   Location CSV format, append-only log, sampling throttle
     │   ├── MoodLog.swift      #   Mood CSV format + append-only log
+    │   ├── FocusLog.swift     #   Focus CSV format + append-only log
+    │   ├── MedLog.swift       #   Med CSV format + log whose latest entry can be corrected
     │   ├── AppendOnlyCSVFile.swift # Shared grow-only CSV file behind both logs
     │   ├── DataExport.swift   #   Writes the export folder (runs + locations + moods)
     │   └── DurationFormatter.swift# HH:MM:SS formatting
@@ -261,7 +274,7 @@ The toolbar menu (top right) offers two exports.
 timer with its color and position, every completed run, and the timer that is
 running. It is the same document as the automatic `Timecard-Backup.json` (see
 below), so **Restore from Backup…** reads it back. It does not include the
-location and mood logs, which live in their own CSV files.
+location, mood, focus and med logs, which live in their own CSV files.
 
 **Export…** writes a folder named `Timecard-Export-<date>-<time>` containing:
 
@@ -269,8 +282,12 @@ location and mood logs, which live in their own CSV files.
 - **`Timecard-Locations.csv`**: the location log (see *Location tracking*).
 - **`Timecard-Moods.csv`**: the mood log, with columns `time` (ISO 8601, local
   time with offset) and `mood` (-5 to 5).
+- **`Timecard-Focus.csv`**: the focus log, with columns `time` and `focus`
+  (-5 to 5).
+- **`Timecard-Meds.csv`**: the med log, with columns `time` and `dose_mg`
+  (0, 40 or 50), in time order.
 
-All three files are always included, even if one is still empty (header row
+All five files are always included, even if one is still empty (header row
 only). It's shared as a folder, so use a destination that accepts folders, such
 as AirDrop to a Mac or Save to Files.
 

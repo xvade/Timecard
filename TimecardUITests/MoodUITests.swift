@@ -1,7 +1,8 @@
 import XCTest
 
-/// The mood page sits to the left of Home: each tap records a rating
-/// (confirmed by a haptic and a 2-second highlight).
+/// The mood page sits to the left of Home, focus on its left half and mood on
+/// its right: each tap records a rating (confirmed by a haptic and a 2-second
+/// highlight).
 final class MoodUITests: XCTestCase {
     func testSwipeToMoodAndRecordARating() throws {
         let app = XCUIApplication()
@@ -33,6 +34,49 @@ final class MoodUITests: XCTestCase {
         // The highlight clears on its own after 2 seconds.
         let cleared = expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: pressed)
         wait(for: [cleared], timeout: 5)
+    }
+
+    /// Focus is the left half of the page and mood the right, each with its
+    /// own -5…5 buttons; a focus tap highlights only its own button.
+    func testFocusIsTheLeftHalfAndRecordsSeparately() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10), "should be on Home")
+        app.swipeRight()
+
+        for value in -5...5 {
+            XCTAssertTrue(app.buttons["focus-\(value)"].waitForExistence(timeout: 3),
+                          "focus button \(value) should be shown")
+        }
+        let window = app.windows.firstMatch.frame
+        for value in [-5, 0, 5] {
+            let focus = app.buttons["focus-\(value)"].frame
+            let mood = app.buttons["mood-\(value)"].frame
+            XCTAssertLessThanOrEqual(focus.maxX, window.midX, "focus \(value) is in the left half")
+            XCTAssertGreaterThanOrEqual(mood.minX, window.midX, "mood \(value) is in the right half")
+            XCTAssertEqual(focus.minY, mood.minY, accuracy: 1, "the two scales line up")
+            XCTAssertEqual(focus.width, mood.width, accuracy: 1)
+        }
+        XCTAssertLessThan(app.buttons["focus-5"].frame.minY, app.buttons["focus--5"].frame.minY, "5 at the top")
+
+        let pressed = app.buttons["focus-4"]
+        pressed.tap()
+        XCTAssertTrue(pressed.isSelected, "the pressed focus button is highlighted")
+        XCTAssertFalse(app.buttons["mood-4"].isSelected, "a focus tap is not a mood rating")
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "focus-after-tap"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Both halves can be rated one after the other.
+        app.buttons["mood--1"].tap()
+        XCTAssertTrue(app.buttons["mood--1"].isSelected)
+
+        let cleared = expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: pressed)
+        wait(for: [cleared], timeout: 6)
     }
 
     /// Leaving the page or the app must drop the highlight at once, even while

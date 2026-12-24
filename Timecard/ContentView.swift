@@ -7,6 +7,9 @@ import TimecardKit
 /// swiping left reveals ``HistoryView``. Implemented with a page-style `TabView`
 /// so the gesture and bounds are the standard system behavior.
 ///
+/// ``MedView`` is a fourth screen above them: swiping down on Home's header
+/// pulls it down over the pager, and swiping up on it puts it away.
+///
 /// While the app's data can't be read, none of them is shown: ``LoadFailureView``
 /// takes their place, so there is no empty-looking app to start using.
 struct ContentView: View {
@@ -16,22 +19,38 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// UI tests start on History to exercise its gestures.
     @State private var page: Page = UITestSupport.isRunning ? .history : .home
+    /// Whether the med page is pulled down over the pager.
+    @State private var isShowingMeds = false
 
     var body: some View {
         if let error = store.loadError {
             LoadFailureView(error: error)
         } else {
-            TabView(selection: $page) {
-                MoodView(isCurrentPage: page == .mood).tag(Page.mood)
-                HomeView().tag(Page.home)
-                HistoryView().tag(Page.history)
+            ZStack {
+                TabView(selection: $page) {
+                    MoodView(isCurrentPage: page == .mood).tag(Page.mood)
+                    HomeView(onShowMeds: { isShowingMeds = true }).tag(Page.home)
+                    HistoryView().tag(Page.history)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                // Covered by the med page: not there for VoiceOver either.
+                .accessibilityHidden(isShowingMeds)
+
+                if isShowingMeds {
+                    MedView(onClose: { isShowingMeds = false })
+                        .transition(.move(edge: .top))
+                        .zIndex(1)
+                }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .animation(.easeInOut(duration: 0.25), value: isShowingMeds)
             // Always open to the same screen: whatever page was showing when the
             // app was left, the next pickup starts on Home (which resets itself
             // to its root folder at the same moment).
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { page = .home }
+                if phase == .background {
+                    page = .home
+                    isShowingMeds = false
+                }
             }
         }
     }
@@ -51,6 +70,8 @@ struct ContentView: View {
 /// There is no stop button: a timer runs until another is started.
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
+    /// Called when the header is swiped down: shows the med page.
+    var onShowMeds: () -> Void = {}
     /// Background location recording; its log goes into the export, and Settings.
     private let locationTracker = LocationTracker.shared
     /// Foreground/background transitions, used to reset browsing to the root.
@@ -103,6 +124,18 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 ActiveTimerHeader()
                     .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("timer-header")
+                    .accessibilityAction(named: "Meds", onShowMeds)
+                    // Swipe down on the header for the med page. Simultaneous,
+                    // so a sideways swipe that starts here still turns the page.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 20).onEnded { value in
+                            let vertical = value.translation.height, horizontal = value.translation.width
+                            if vertical > 40, abs(vertical) > abs(horizontal) { onShowMeds() }
+                        }
+                    )
 
                 // Changes that didn't reach the disk or the backups: say so.
                 if let problem = SaveProblem(store: store) {
@@ -496,9 +529,9 @@ struct HomeView: View {
         }
     }
 
-    /// Writes a timestamped folder holding all three CSVs (runs, locations,
-    /// moods) to the temp directory and opens the share sheet with it (AirDrop
-    /// to a Mac, Save to Files, …).
+    /// Writes a timestamped folder holding all five CSVs (runs, locations,
+    /// moods, focus, meds) to the temp directory and opens the share sheet with
+    /// it (AirDrop to a Mac, Save to Files, …).
     private func prepareExport() {
         let name = "Timecard-Export-\(Self.fileTimestamp.string(from: Date()))"
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
@@ -507,7 +540,9 @@ struct HomeView: View {
                 at: folder,
                 entries: store.entries,
                 locations: locationTracker.log,
-                moods: .shared
+                moods: .shared,
+                focus: .shared,
+                meds: .shared
             )
             exportDocument = ExportDocument(url: folder)
         } catch {
