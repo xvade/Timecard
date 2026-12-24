@@ -4,7 +4,7 @@ import TimecardKit
 
 /// The history screen (page 2, to the right of Home).
 ///
-/// A vertical, Calendar-style timeline: every day is a full 24-hour grid (the
+/// A vertical, Calendar-style timeline: every day is a full-day grid (the
 /// hours after "now" are just empty grid) with timer runs drawn as colored
 /// blocks in a single column — they never overlap because only one timer runs at
 /// a time. A header bar at the top always shows the day currently at the top of
@@ -43,12 +43,17 @@ struct HistoryView: View {
     @State private var topDayIndex = 0
     /// Bumping this asks the scroll view to animate back to "now".
     @State private var scrollToNowToken = 0
-    /// The recorded entry currently being edited on the timeline (tap a block to
-    /// enter edit mode), or `nil` when not editing.
+    /// The run currently being edited on the timeline (tap a block to enter edit
+    /// mode), or `nil` when not editing. Holds a completed entry's id or — since
+    /// the running timer is editable too — the live ``ActiveRun``'s id.
     @State private var editingEntryID: UUID?
     /// The entry whose details popup (delete / change timer) is open, if any.
     /// Set by tapping a block a second time while in edit mode.
     @State private var detailsEntry: EntryRef?
+    /// True only while a start/end handle is actively being dragged. Scrolling is
+    /// allowed throughout edit mode and suspended just for the duration of a
+    /// handle drag, so the drag adjusts the run instead of panning the timeline.
+    @State private var isDraggingHandle = false
 
     private var today: Date { calendar.startOfDay(for: now) }
 
@@ -80,7 +85,7 @@ struct HistoryView: View {
             }
 
             TimelineScrollView(
-                days: days,
+                geometry: TimelineGeometry(days: days, calendar: calendar),
                 hourHeight: $hourHeight,
                 minHourHeight: minHourHeight,
                 maxHourHeight: maxHourHeight,
@@ -92,11 +97,20 @@ struct HistoryView: View {
                 onNeedOlderDays: loadOlderDays,
                 scrollToNowToken: scrollToNowToken,
                 editingEntryID: editingEntryID,
+                isDraggingHandle: isDraggingHandle,
                 onSelectEntry: { editingEntryID = $0 },
                 onDismissEdit: { editingEntryID = nil },
                 onCommitEdit: { id, start, stop in
-                    store.updateEntry(id, startedAt: start, stoppedAt: stop)
+                    // The live run and completed entries share the edit pipeline;
+                    // route by which one this id belongs to (only the run's start
+                    // moves — its end is always "now").
+                    if store.activeRun?.id == id {
+                        store.updateActiveRunStart(start, now: now)
+                    } else {
+                        store.updateEntry(id, startedAt: start, stoppedAt: stop)
+                    }
                 },
+                onHandleDragChanged: { isDraggingHandle = $0 },
                 onEditDetails: { detailsEntry = EntryRef(id: $0) },
                 onTapEmpty: { time in
                     // Fill a bounded blank gap with a new run and edit it. No-op
@@ -188,7 +202,8 @@ private struct HistoryHeaderBar: View {
 /// point in the same frame; vertical scrolling and infinite upward loading are
 /// handled in the coordinator.
 private struct TimelineScrollView: UIViewRepresentable {
-    let days: [Date]
+    /// Loaded days and where each sits on the (elapsed-time) vertical axis.
+    let geometry: TimelineGeometry
     @Binding var hourHeight: CGFloat
     let minHourHeight: CGFloat
     let maxHourHeight: CGFloat
@@ -200,9 +215,11 @@ private struct TimelineScrollView: UIViewRepresentable {
     let onNeedOlderDays: () -> Void
     let scrollToNowToken: Int
     let editingEntryID: UUID?
+    let isDraggingHandle: Bool
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onHandleDragChanged: (Bool) -> Void
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
@@ -264,8 +281,13 @@ private struct TimelineScrollView: UIViewRepresentable {
             super.init()
         }
 
-        private var dayHeight: CGFloat { 24 * currentHourHeight }
-        private var contentHeight: CGFloat { CGFloat(parent.days.count) * dayHeight }
+        private var geometry: TimelineGeometry { parent.geometry }
+        private var contentHeight: CGFloat { CGFloat(geometry.totalHours) * currentHourHeight }
+
+        /// Index of the day at content-coordinate `y`.
+        private func dayIndex(atY y: CGFloat) -> Int {
+            geometry.dayIndex(atHours: Double(y / currentHourHeight))
+        }
         /// Range of day indices currently rendered (see windowing in `relayout`).
         private var lastRenderedRange: Range<Int> = 0..<0
 
@@ -277,10 +299,10 @@ private struct TimelineScrollView: UIViewRepresentable {
         /// the SwiftUI tree stays small — fast to rebuild each pinch frame and
         /// free of giant offscreen drawing surfaces.
         private func visibleRange() -> Range<Int> {
-            guard let scrollView, currentHourHeight > 0, !parent.days.isEmpty else { return 0..<0 }
-            let dh = dayHeight
-            let first = max(0, Int(scrollView.contentOffset.y / dh) - 1)
-            let last = min(parent.days.count, Int((scrollView.contentOffset.y + scrollView.bounds.height) / dh) + 2)
+            guard let scrollView, currentHourHeight > 0, !geometry.days.isEmpty else { return 0..<0 }
+            let first = max(0, dayIndex(atY: scrollView.contentOffset.y) - 1)
+            let last = min(geometry.days.count,
+                           dayIndex(atY: scrollView.contentOffset.y + scrollView.bounds.height) + 2)
             return first..<max(first, last)
         }
 
@@ -291,7 +313,7 @@ private struct TimelineScrollView: UIViewRepresentable {
             lastRenderedRange = range
             host.rootView = AnyView(
                 TimelineContent(
-                    days: parent.days,
+                    geometry: geometry,
                     visibleRange: range,
                     hourHeight: currentHourHeight,
                     gutterWidth: parent.gutterWidth,
@@ -303,6 +325,7 @@ private struct TimelineScrollView: UIViewRepresentable {
                     onSelectEntry: parent.onSelectEntry,
                     onDismissEdit: parent.onDismissEdit,
                     onCommitEdit: parent.onCommitEdit,
+                    onHandleDragChanged: parent.onHandleDragChanged,
                     onEditDetails: parent.onEditDetails,
                     onTapEmpty: parent.onTapEmpty
                 )
@@ -317,17 +340,19 @@ private struct TimelineScrollView: UIViewRepresentable {
         func apply() {
             guard let scrollView, scrollView.bounds.width > 0 else { return }
             if !isPinching { currentHourHeight = parent.hourHeight }
-            // Lock scrolling/zoom while editing a block so handle drags don't
-            // also pan or zoom the timeline.
-            scrollView.isScrollEnabled = parent.editingEntryID == nil
+            // Scrolling stays available in edit mode; it's suspended only while a
+            // start/end handle is actively being dragged, so the drag resizes the
+            // run instead of panning the timeline underneath it.
+            scrollView.isScrollEnabled = !parent.isDraggingHandle
             relayout(width: scrollView.bounds.width)
 
             // Keep the viewport steady when older days are prepended at the top.
-            if lastDayCount > 0, parent.days.count > lastDayCount {
-                let added = parent.days.count - lastDayCount
-                scrollView.contentOffset.y += CGFloat(added) * dayHeight
+            if lastDayCount > 0, geometry.days.count > lastDayCount {
+                let added = geometry.days.count - lastDayCount
+                // The previous top day is now day `added`; shift by its new start.
+                scrollView.contentOffset.y += CGFloat(geometry.startHours(ofDay: added)) * currentHourHeight
             }
-            lastDayCount = parent.days.count
+            lastDayCount = geometry.days.count
 
             if !didInitialScroll {
                 didInitialScroll = true
@@ -351,20 +376,16 @@ private struct TimelineScrollView: UIViewRepresentable {
 
         /// Positions "now" near the bottom of the viewport.
         private func scrollToNow(animated: Bool) {
-            guard let scrollView, !parent.days.isEmpty else { return }
-            let todayIndex = parent.days.count - 1
-            let midnight = parent.calendar.startOfDay(for: parent.now)
-            let nowHours = parent.now.timeIntervalSince(midnight) / 3600
-            let nowContentY = (CGFloat(todayIndex) * 24 + CGFloat(nowHours)) * currentHourHeight
+            guard let scrollView, !geometry.days.isEmpty else { return }
+            let nowContentY = CGFloat(geometry.hours(at: parent.now)) * currentHourHeight
             let target = clampedOffset(nowContentY - scrollView.bounds.height * 0.85)
             scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: animated)
         }
 
         /// Reports which day sits at the top of the viewport, for the header bar.
         private func reportTopDay() {
-            guard let scrollView, currentHourHeight > 0, !parent.days.isEmpty else { return }
-            var idx = Int((scrollView.contentOffset.y + 1) / dayHeight)
-            idx = min(parent.days.count - 1, max(0, idx))
+            guard let scrollView, currentHourHeight > 0, !geometry.days.isEmpty else { return }
+            let idx = dayIndex(atY: scrollView.contentOffset.y + 1)
             guard idx != lastReportedTopDay else { return }
             lastReportedTopDay = idx
             DispatchQueue.main.async { self.parent.topDayIndex = idx }
@@ -435,7 +456,7 @@ private struct TimelineScrollView: UIViewRepresentable {
 /// Everything else is empty space, so the tree stays small regardless of how
 /// many days are loaded.
 private struct TimelineContent: View {
-    let days: [Date]
+    let geometry: TimelineGeometry
     let visibleRange: Range<Int>
     let hourHeight: CGFloat
     let gutterWidth: CGFloat
@@ -447,14 +468,20 @@ private struct TimelineContent: View {
     let onSelectEntry: (UUID) -> Void
     let onDismissEdit: () -> Void
     let onCommitEdit: (UUID, Date, Date) -> Void
+    let onHandleDragChanged: (Bool) -> Void
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
-    private var dayHeight: CGFloat { 24 * hourHeight }
-    private var totalHeight: CGFloat { CGFloat(days.count) * dayHeight }
-    private var earliestDay: Date { days.first ?? now }
+    private var days: [Date] { geometry.days }
+    private var totalHeight: CGFloat { CGFloat(geometry.totalHours) * hourHeight }
+    private var earliestDay: Date { geometry.origin ?? now }
     private var editingEntry: TimeEntry? {
         editingEntryID.flatMap { id in store.entries.first { $0.id == id } }
+    }
+    /// The live run, when *it* is the thing being edited (its id is selected).
+    private var editingActiveRun: ActiveRun? {
+        guard let id = editingEntryID, let run = store.activeRun, run.id == id else { return nil }
+        return run
     }
 
     var body: some View {
@@ -464,17 +491,20 @@ private struct TimelineContent: View {
             // the windowed days are built, so the tree stays small at any zoom.
             ForEach(visibleRange, id: \.self) { index in
                 let day = days[index]
+                let dayHeight = CGFloat(geometry.lengthInHours(ofDay: index)) * hourHeight
                 DayColumn(
                     day: day,
                     isToday: calendar.isDate(day, inSameDayAs: now),
                     hourHeight: hourHeight,
+                    height: dayHeight,
                     gutterWidth: gutterWidth,
                     width: width,
                     now: now,
+                    calendar: calendar,
                     onTapEmpty: onTapEmpty
                 )
                 .frame(width: width, height: dayHeight, alignment: .topLeading)
-                .offset(y: CGFloat(index) * dayHeight)
+                .offset(y: CGFloat(geometry.startHours(ofDay: index)) * hourHeight)
             }
 
             // Runs as whole blocks on the continuous timeline: a run that crosses
@@ -483,7 +513,11 @@ private struct TimelineContent: View {
             // Windowed by vertical span so off-screen (and very tall multi-day)
             // runs cost nothing.
             ForEach(timelineRuns) { run in
-                if run.entryID == nil || run.entryID != editingEntryID {
+                // A run's selection id: a completed entry's id, or — for the live
+                // run — the active run's id, so tapping it enters edit mode too.
+                let selectionID = run.entryID ?? (run.isInProgress ? store.activeRun?.id : nil)
+                // Skip the run currently being edited; the bright overlay draws it.
+                if selectionID == nil || selectionID != editingEntryID {
                     let top = y(for: run.start)
                     let height = max(2, CGFloat(run.duration / 3600) * hourHeight)
                     if intersectsVisible(top: top, height: height) {
@@ -497,7 +531,7 @@ private struct TimelineContent: View {
                             boundaryOffsets: run.dayBoundaries.map {
                                 CGFloat($0.timeIntervalSince(run.start) / 3600) * hourHeight
                             },
-                            onTap: run.entryID.map { id in { onSelectEntry(id) } }
+                            onTap: selectionID.map { id in { onSelectEntry(id) } }
                         )
                         .offset(x: gutterWidth, y: top)
                     }
@@ -505,13 +539,15 @@ private struct TimelineContent: View {
             }
 
             // Edit mode: dim everything and draw the selected run bright, with
-            // draggable start/end handles.
+            // draggable handles. A completed entry has both start and end handles;
+            // the live run has only a start handle (its end is always "now").
             if let entry = editingEntry {
                 let bounds = store.neighborBounds(forEntry: entry.id, now: now)
                 EditingOverlay(
                     entryID: entry.id,
                     color: blockColor(timerID: entry.timerID, name: entry.timerName),
-                    name: TimerPath(entry.timerName).displayName,
+                    // Selected: the full path ("Work/Email"), not just the leaf.
+                    name: TimerPath(entry.timerName).rawValue,
                     earliestDay: earliestDay,
                     hourHeight: hourHeight,
                     gutterWidth: gutterWidth,
@@ -522,11 +558,36 @@ private struct TimelineContent: View {
                     initialEnd: entry.stoppedAt,
                     lowerBound: bounds.lower,
                     upperBound: bounds.upper,
+                    editableEnd: true,
                     onCommit: onCommitEdit,
                     onDismiss: onDismissEdit,
+                    onHandleDragChanged: onHandleDragChanged,
                     onShowDetails: onEditDetails
                 )
                 .id(entry.id)
+            } else if let run = editingActiveRun {
+                let bounds = store.neighborBoundsForActiveRun()
+                EditingOverlay(
+                    entryID: run.id,
+                    color: blockColor(timerID: run.timerID, name: run.timerName),
+                    name: TimerPath(run.timerName).rawValue,
+                    earliestDay: earliestDay,
+                    hourHeight: hourHeight,
+                    gutterWidth: gutterWidth,
+                    width: width,
+                    totalHeight: totalHeight,
+                    now: now,
+                    initialStart: run.startedAt,
+                    initialEnd: now,
+                    lowerBound: bounds.lower,
+                    upperBound: nil,
+                    editableEnd: false,
+                    onCommit: onCommitEdit,
+                    onDismiss: onDismissEdit,
+                    onHandleDragChanged: onHandleDragChanged,
+                    onShowDetails: onEditDetails
+                )
+                .id(run.id)
             }
         }
         .frame(width: width, height: totalHeight, alignment: .topLeading)
@@ -545,15 +606,15 @@ private struct TimelineContent: View {
 
     /// Absolute Y (content coordinates) of `date` on the continuous timeline.
     private func y(for date: Date) -> CGFloat {
-        CGFloat(date.timeIntervalSince(earliestDay) / 3600) * hourHeight
+        CGFloat(geometry.hours(at: date)) * hourHeight
     }
 
     /// Whether a block spanning `[top, top + height]` overlaps the windowed day
     /// range, so off-screen runs (including very tall multi-day ones) are skipped.
     private func intersectsVisible(top: CGFloat, height: CGFloat) -> Bool {
         guard !visibleRange.isEmpty else { return false }
-        let visibleTop = CGFloat(visibleRange.lowerBound) * dayHeight
-        let visibleBottom = CGFloat(visibleRange.upperBound) * dayHeight
+        let visibleTop = CGFloat(geometry.startHours(ofDay: visibleRange.lowerBound)) * hourHeight
+        let visibleBottom = CGFloat(geometry.startHours(ofDay: visibleRange.upperBound)) * hourHeight
         return top < visibleBottom && (top + height) > visibleTop
     }
 
@@ -570,8 +631,10 @@ private struct TimelineContent: View {
 
 // MARK: - One day
 
-/// A single day's 24-hour grid: a stack of lightweight hour rows (a hairline +
-/// hour label each — no large drawing surface, so it's crash-proof at any zoom),
+/// A single day's grid: a stack of lightweight hour rows (a hairline + hour
+/// label each — no large drawing surface, so it's crash-proof at any zoom), one
+/// per *elapsed* hour, so a DST day has 23 or 25 rows and stays on the same
+/// elapsed-time axis as the runs,
 /// a stronger day-boundary line at the top, and the red "now" line on today. The
 /// runs themselves are drawn above this by ``TimelineContent`` so they can span
 /// day boundaries as single blocks.
@@ -579,9 +642,12 @@ private struct DayColumn: View {
     let day: Date
     let isToday: Bool
     let hourHeight: CGFloat
+    /// The day's full height: its real length (23/24/25 h) × `hourHeight`.
+    let height: CGFloat
     let gutterWidth: CGFloat
     let width: CGFloat
     let now: Date
+    let calendar: Calendar
     /// Tapping blank grid passes the tapped time up (to fill the gap).
     let onTapEmpty: (Date) -> Void
 
@@ -591,8 +657,8 @@ private struct DayColumn: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
-                ForEach(0..<24, id: \.self) { hour in
-                    HourRow(hour: hour, hourHeight: hourHeight, gutterWidth: gutterWidth, width: width)
+                ForEach(TimelineGeometry.hourMarks(forDayStarting: day, calendar: calendar), id: \.self) { mark in
+                    HourRow(mark: mark, hourHeight: hourHeight, gutterWidth: gutterWidth, width: width)
                 }
             }
 
@@ -608,7 +674,7 @@ private struct DayColumn: View {
                     .offset(x: gutterWidth - 4, y: nowY - 4)
             }
         }
-        .frame(width: width, height: 24 * hourHeight, alignment: .topLeading)
+        .frame(width: width, height: height, alignment: .topLeading)
         .contentShape(Rectangle())
         // Tapping blank grid reports the tapped time; run blocks (drawn above this
         // in TimelineContent) capture their own taps first, so this only fires in
@@ -621,7 +687,8 @@ private struct DayColumn: View {
 
 /// One hour's gridline + right-aligned hour label, occupying `hourHeight` points.
 private struct HourRow: View {
-    let hour: Int
+    /// The instant this row starts; labeled by the local clock at that moment.
+    let mark: Date
     let hourHeight: CGFloat
     let gutterWidth: CGFloat
     let width: CGFloat
@@ -631,7 +698,7 @@ private struct HourRow: View {
             Rectangle().fill(Color(.separator).opacity(0.5))
                 .frame(width: max(0, width - gutterWidth), height: 0.5)
                 .offset(x: gutterWidth)
-            Text(Self.hourLabel(hour))
+            Text(Self.formatter.string(from: mark))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(width: gutterWidth - 8, alignment: .trailing)
@@ -640,15 +707,10 @@ private struct HourRow: View {
         .frame(width: width, height: hourHeight, alignment: .topLeading)
     }
 
-    /// Locale-aware hour label (e.g. "9 AM" / "21"), via a GMT-anchored formatter
-    /// so `hour` maps cleanly regardless of device time zone.
-    private static func hourLabel(_ hour: Int) -> String {
-        formatter.string(from: Date(timeIntervalSince1970: TimeInterval(hour) * 3600))
-    }
-
+    /// Locale-aware hour label (e.g. "9 AM" / "21") in the device time zone, so
+    /// a fall-back day shows its repeated hour and a spring-forward day skips one.
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "GMT")
         f.setLocalizedDateFormatFromTemplate("j")
         return f
     }()
@@ -769,8 +831,14 @@ private struct EditingOverlay: View {
     /// `upperBound` (next run's start). `nil` = no neighbor on that side.
     let lowerBound: Date?
     let upperBound: Date?
+    /// Whether the end is editable. `false` for the live run, whose end is always
+    /// "now": then only the start handle is shown and the end stays pinned.
+    let editableEnd: Bool
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
+    /// Reports when a handle drag begins/ends so the timeline can suspend
+    /// scrolling for its duration (and resume afterwards).
+    let onHandleDragChanged: (Bool) -> Void
     /// Tapping the (already-selected) block opens its details popup.
     let onShowDetails: (UUID) -> Void
 
@@ -782,14 +850,18 @@ private struct EditingOverlay: View {
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
          initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
+         editableEnd: Bool,
          onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void,
+         onHandleDragChanged: @escaping (Bool) -> Void,
          onShowDetails: @escaping (UUID) -> Void) {
         self.entryID = entryID; self.color = color; self.name = name
         self.earliestDay = earliestDay; self.hourHeight = hourHeight
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
         self.lowerBound = lowerBound; self.upperBound = upperBound
-        self.onCommit = onCommit; self.onDismiss = onDismiss; self.onShowDetails = onShowDetails
+        self.editableEnd = editableEnd
+        self.onCommit = onCommit; self.onDismiss = onDismiss
+        self.onHandleDragChanged = onHandleDragChanged; self.onShowDetails = onShowDetails
         _start = State(initialValue: initialStart)
         _end = State(initialValue: initialEnd)
     }
@@ -831,7 +903,10 @@ private struct EditingOverlay: View {
             .onTapGesture { onShowDetails(entryID) }
 
             handle(isTop: true, atY: topY, time: start)
-            handle(isTop: false, atY: botY, time: end)
+            // The live run's end is fixed at "now", so it has no end handle.
+            if editableEnd {
+                handle(isTop: false, atY: botY, time: end)
+            }
         }
     }
 
@@ -862,8 +937,16 @@ private struct EditingOverlay: View {
         // to its delete/reassign popup.
         .gesture(
             DragGesture(minimumDistance: 4)
-                .onChanged { drag(isTop: isTop, dy: $0.translation.height) }
-                .onEnded { _ in dragBase = nil; onCommit(entryID, start, end) }
+                .onChanged { value in
+                    // First movement of the drag: suspend timeline scrolling.
+                    if dragBase == nil { onHandleDragChanged(true) }
+                    drag(isTop: isTop, dy: value.translation.height)
+                }
+                .onEnded { _ in
+                    dragBase = nil
+                    onHandleDragChanged(false)
+                    onCommit(entryID, start, end)
+                }
         )
         .onTapGesture { onShowDetails(entryID) }
         .accessibilityIdentifier(isTop ? "edit-handle-start" : "edit-handle-end")
@@ -921,28 +1004,45 @@ private struct BlockDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var entry: TimeEntry? { store.entries.first { $0.id == entryID } }
+    /// True when this popup is for the currently-running run rather than a
+    /// completed entry — deleting it stops the timer, and reassigning changes
+    /// which timer is running.
+    private var isActiveRun: Bool { store.activeRun?.id == entryID }
+    private var currentTimerID: UUID? {
+        entry?.timerID ?? (isActiveRun ? store.activeRun?.timerID : nil)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                TimerPickerView(currentTimerID: entry?.timerID) { timerID in
-                    store.reassignEntry(entryID, toTimer: timerID)
+                TimerPickerView(currentTimerID: currentTimerID) { timerID in
+                    if isActiveRun {
+                        store.reassignActiveRun(toTimer: timerID)
+                    } else {
+                        store.reassignEntry(entryID, toTimer: timerID)
+                    }
                     dismiss()
                 }
 
                 Divider()
                 Button(role: .destructive) {
-                    store.deleteEntry(entryID)
+                    if isActiveRun {
+                        // Delete of the running run = stop the timer and discard
+                        // the run without recording it.
+                        store.discardActiveRun()
+                    } else {
+                        store.deleteEntry(entryID)
+                    }
                     onDeleted()
                     dismiss()
                 } label: {
-                    Label("Delete Entry", systemImage: "trash")
+                    Label(isActiveRun ? "Delete & Stop Timer" : "Delete Entry", systemImage: "trash")
                         .frame(maxWidth: .infinity)
                 }
                 .padding()
                 .accessibilityIdentifier("delete-entry")
             }
-            .navigationTitle("Change Timer")
+            .navigationTitle(isActiveRun ? "Running Timer" : "Change Timer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -984,7 +1084,10 @@ private struct TimerPickerView: View {
                             switch item {
                             case .subfolder(let name):
                                 let childPath = browsePath + [name]
-                                FolderCell(name: name, itemCount: childItemCount(of: childPath)) {
+                                FolderCell(
+                                    name: name,
+                                    folderColor: store.color(forPath: childPath.joined(separator: "/"))
+                                ) {
                                     browsePath = childPath
                                 }
                             case .timer(let timer):
@@ -1027,10 +1130,6 @@ private struct TimerPickerView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-    }
-
-    private func childItemCount(of folder: [String]) -> Int {
-        store.contents(ofFolder: folder).items.count
     }
 }
 

@@ -1,0 +1,70 @@
+import XCTest
+
+/// The mood page sits to the left of Home: each tap records a rating
+/// (confirmed by a haptic and a 2-second highlight).
+final class MoodUITests: XCTestCase {
+    func testSwipeToMoodAndRecordARating() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+
+        // UI tests launch on History: History → Home → Mood.
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10), "should be on Home")
+        app.swipeRight()
+
+        for value in -5...5 {
+            XCTAssertTrue(app.buttons["mood-\(value)"].waitForExistence(timeout: 3),
+                          "mood button \(value) should be shown")
+        }
+        let pressed = app.buttons["mood--3"]
+        pressed.tap()
+        XCTAssertTrue(pressed.isSelected, "the pressed button is highlighted")
+        XCTAssertFalse(app.buttons["mood-3"].isSelected)
+        // The page deliberately shows nothing about past ratings.
+        XCTAssertFalse(app.staticTexts["mood-last"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Last'")).firstMatch.exists)
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "mood-after-tap"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // The highlight clears on its own after 2 seconds.
+        let cleared = expectation(for: NSPredicate(format: "isSelected == false"), evaluatedWith: pressed)
+        wait(for: [cleared], timeout: 5)
+    }
+
+    /// Leaving the page or the app must drop the highlight at once, even while
+    /// its timer is still running (stretched to 60s here), so coming back never
+    /// shows the last rating.
+    func testHighlightClearsWhenLeavingPageOrApp() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_MOOD_HIGHLIGHT_SECONDS"] = "60"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.swipeRight()
+
+        let button = app.buttons["mood-2"]
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        button.tap()
+        XCTAssertTrue(button.isSelected, "highlighted right after the press")
+
+        // Swipe to Home and back.
+        app.swipeLeft()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.swipeRight()
+        XCTAssertTrue(button.waitForExistence(timeout: 3))
+        XCTAssertFalse(button.isSelected, "swiping away clears the highlight")
+
+        // Background the app and bring it back.
+        button.tap()
+        XCTAssertTrue(button.isSelected)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertFalse(button.isSelected, "leaving the app clears the highlight")
+    }
+}

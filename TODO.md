@@ -4,30 +4,40 @@ Order of work: bug fixes, then things to change, then features to add.
 
 ## Bug fixes
 
+Rechecked on 2026-12-24 against `main` at a0b73a6 (the 25 commits pushed that day); the
+first pass had been made against the older `main`.
+
 - [x] why did the admin event that lasts all summer come back? or maybe minmax was responsible for that?
-    - Answered, no behavior changed (your decision). Two confirmed ways to get a months-long run, both left as they are:
-      a tap on blank History fills the whole gap around it with the previous run's timer, however long the gap;
-      and Restore resumes a timer that was running in the backup from its original start, so the next switch records the whole span.
-      Either one recreates the run after it is deleted (another stray tap; another restore of the same file).
-      A gap fill can be told apart: it starts exactly where the previous run ends and ends exactly where the next begins.
-    - The restore confirmation now names a timer that will resume, and restores should be rarer now that the data file is no longer lost (next item).
-    - Nothing in the code is called "minmax"; still unknown what that refers to.
+    - Answered, no behavior changed (your decision). Ways the current app produces a months-long run:
+      1. Restore resumes a timer that was running in the backup from its original start; the next timer you start records the whole span. Restoring the same file again brings it back. This is the likeliest chain: every data loss (next item) forced a restore from an older file.
+      2. A tap on blank History fills the whole gap around it, however long, with the timer of the run after the gap (since a0b73a6; the run before it when nothing follows). Such a run starts exactly where the previous run ends and ends exactly where the next begins.
+      3. Reopening the app re-read the data file (since ce4aab6). If an earlier save had failed, which nothing showed, the file still held the deleted run and reopening put it back. Closed now: a failed save is shown, and the re-read is skipped while one is outstanding.
+    - The restore confirmation names a timer that will resume.
+    - Nothing in the code is called "minmax". The nearest things are the `min`/`max` clamps on dragging a run's start or end; none of them can lengthen a run past its neighbors. Still unknown what it refers to.
 - [x] why does the app lose track of the data file sometimes?
-    - Cause of the loss: any failed read of `timecard.json` at launch started the app empty, and the next save wrote that emptiness over the real file. Fixed: a failed read now blocks saving and is shown, with retry / restore / start empty.
-    - [ ] Still unknown: what makes the read fail on the phone (suspected: launched before the first unlock after a restart). If the "Couldn't Read Your Data" screen ever appears, note the error text it shows.
+    - Cause of the loss: any failed read of `timecard.json` started the app empty, and the next save wrote that emptiness over the real file and both backups.
+    - Likely trigger, from reading the code (it can't be staged in the simulator, which doesn't encrypt files): since 01879f4 background location relaunches the app after a phone restart, and since ce4aab6 a Shortcut can too, both possibly before the first unlock, when the file can't be read yet. The app then sat in memory empty; opening it saved (on leaving the background) and only then re-read the file.
+    - Fixed: a failed read blocks saving and backups and is shown, with retry / restore / start empty; the read is retried on unlock and on opening; Shortcuts actions say the data can't be read instead of acting on an empty app.
+    - [ ] Confirm on the phone: restart it, leave it locked for a while with location tracking on, then open Timecard. If the "Couldn't Read Your Data" screen ever appears, note the error text.
 - [ ] why do folders with a single timer not display that timer sometimes? but then they start displaying it
-    - Not reproduced in the simulator (iOS 27.3). Shipped a structural fix: each folder gets its own scroll view, and the grid is no longer lazy. Needs confirming on the phone; if it still happens, note whether a timer was running and whether the root had been scrolled.
+    - Still not reproduced visually in the simulator (iOS 27.3), on the old or the new `main`.
+    - Found on the new `main`: after leaving and reopening the app, the Home grid's cells are still drawn but are gone from the accessibility tree, every time. The lazy grid loses track of its cells across a reopen; on the phone the same breakage may be what shows as a blank folder, which would fit "disappears again the next time I open the app". Not confirmed.
+    - Fix shipped: each folder gets its own scroll view, the grid is no longer lazy, and reopening no longer redraws anything when the data hasn't changed. A UI test reopens the app three times and checks the folder (it fails on `main`). Needs confirming on the phone.
 
 ## Things to change
 
 - [x] export the full json (make exporting the full json an option in addition to exporting the csv, we'll move to just exporting the json eventually)
+    - Done as **Export JSON…** in the Data menu, beside **Export…** (the folder of three CSVs from 6b96dc7). The JSON is the complete timecard document (timers, colors, order, runs, the running timer), the same one Restore reads.
+    - [ ] Open question: moods and locations are not in it (they live in their own CSV files). They would have to move into the JSON before the CSV export can be dropped.
 - [ ] rearrange data. timers should be stored in an and-or tree. The root of it should be an or, in the sense that you pick "school OR admin OR ... OR misc". And nodes are useful for things like picking from a list of classes AND a list of activities one does in those classes (homework, lecture, exam, etc). When the user taps on an or node, they should see their choices, with the leftmost child presented first and rightmost last. When they tap on an and node, they should immediately enter the leftmost node associated with the and. Once they've satisfied that node, they should be displayed choices for the next leftmost node, and so on. These instructions might be unclear. Please seek clarification from me as necessary.
 - [ ] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
+    - `main` already draws a running timer under a minute old as a full minute (488a5c5) and makes the running block editable (985342d). A minute is still only a sliver when zoomed out, so this item stays open: the minimum has to be in points, not minutes.
 - [ ] change the ui
     - [ ] the header shouldn't get so much real estate, flatten the big bold last word of the current timer into its path and shrink the vertical margins to half their current size
     - [ ] remove the stop current timer button
     - [ ] move search to the center-top of the screen, instead of the word "timecard"
     - [ ] always open to the same screen (the home screen with the timers)
+        - `main` already returns to the root folder; it still stays on Mood or History if that was the page showing.
     - [ ] fit more buttons on the screen (make them smaller both vertically and horizontally, should be three per row)
     - [ ] no more scroll, no more path indicator at the top
         - [ ] the bottom right corner of the screen should be "more" button (same size as the other buttons) (indicated by a 3 dots symbol)
@@ -42,6 +52,7 @@ Order of work: bug fixes, then things to change, then features to add.
     - [ ] show me the most recent tracked entry, let me delete it or edit its date/time
 - [ ] focus tracking
     - [ ] in the mood tracking screen (left half), -5 to 5, give it its own file
+        - the mood screen exists on `main` (6b96dc7): full width, appending to `Timecard-Moods.csv`
 
 ## From the adversarial review (Opus, 2026-12-24)
 
@@ -52,7 +63,7 @@ Fixed in the bug-fix pass:
 - [x] Restore accepted any JSON object as a (empty) backup
 - [x] save and backup failures were invisible; "Backup Saved" and Export never reported failure
 - [x] the backup was only a mirror of the current state (now also dated daily copies, newest 30)
-- [x] run edits backed up twice per change
+- [x] run edits backed up twice per change (and again in the three running-run edits added on `main`)
 - [x] `FileTimecardStorage` had no tests; no test covered a failed load or save
 - [x] README told you to recover by copying a backup over `timecard.json`, which the running app overwrites
 
@@ -65,13 +76,15 @@ Open, data safety:
 
 Open, wrong behavior:
 
-- [ ] editing a timer's name renames it on every keystroke, and the field holds the full path: backspacing `Work/Email` to `Work/` turns the timer into a root timer "Work" and the row vanishes mid-edit
+- [ ] editing a timer's name renames it on every keystroke, and the field holds the full path: backspacing `Work/Email` to `Work/` turns the timer into a root timer "Work" and the row vanishes mid-edit (`main` now refuses a name another timer has, fb575bb, but not a name that is a folder; adding one is refused, bca53f8)
 - [ ] typing through an existing group's name takes that group's color, and a `topLevelColors` key is left behind for each intermediate name (also skews the "distinct color" pick)
-- [ ] History is drawn an hour off after a daylight-saving change: blocks use elapsed hours, the grid assumes 24-hour days
+- [x] History is drawn an hour off after a daylight-saving change — already fixed on `main` (5200d17, `TimelineGeometry`)
 - [ ] History jumps by a day if left open across midnight (any increase in day count is treated as days added at the top) — from reading, not run
 - [ ] `now` in History is only refreshed on appear / foreground / "Now", so the running block and the red line stand still
-- [ ] runs can be made to overlap: `updateEntry` checks no neighbors, and the drag clamp applies the one-minute minimum after the neighbor limit
-- [ ] a gap fill is assigned to the previous run's timer even if that timer has been deleted
+- [ ] runs can be made to overlap: `updateEntry` checks no neighbors, and the drag clamp applies the one-minute minimum after the neighbor limit (the new `updateActiveRunStart` does the same: a running timer started under a minute after the previous run ended can be pulled back over it)
+- [ ] a gap fill is assigned to a neighboring run's timer even if that timer has been deleted
+- [ ] restored or reloaded data is not checked for two timers on one path (noted in the old `CLAUDE.md`)
+- [ ] a mood or location row that can't be written is dropped without a word (`MoodView.record`, `LocationTracker.record`)
 - [ ] a folder's position is not stored: it sits at its earliest timer, so deleting that timer moves the folder
 - [ ] `entries` is documented as sorted by start, but gap fills are appended
 

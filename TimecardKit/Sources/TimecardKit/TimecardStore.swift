@@ -71,22 +71,42 @@ public final class TimecardStore: ObservableObject {
 
     // MARK: Recovering from a failed load
 
-    /// Tries again to read the stored data after a failed load, returning
-    /// whether the store is now loaded. Does nothing (and returns `true`) when
-    /// it already is. Worth calling whenever the cause may have passed — the
-    /// app does so each time it becomes active and when the device is unlocked.
+    /// Re-reads the stored data, returning whether the store is loaded
+    /// afterwards.
+    ///
+    /// - After a failed load (``loadError``), this is the retry: worth calling
+    ///   whenever the cause may have passed. The app does so each time it
+    ///   becomes active and when the device is unlocked.
+    /// - On a loaded store it picks up anything written to storage behind this
+    ///   store's back (an App Intent running in another process). Every change
+    ///   is saved as it is made, so storage is normally identical to memory and
+    ///   nothing happens. Two cases keep what is in memory instead: a save that
+    ///   failed (``lastSaveError``), because memory then holds changes storage
+    ///   doesn't; and a re-read that fails, because the state already loaded is
+    ///   still good. The second is reported through ``lastSaveError`` too, and
+    ///   the next successful save clears it.
     @discardableResult
     public func reload() -> Bool {
-        guard loadError != nil else { return true }
+        if loadError == nil, lastSaveError != nil { return true }
+        let loaded: TimecardData
         do {
-            data = try storage.load()
-            loadError = nil
-            migrateGroupColorsIfNeeded()
-            return true
+            loaded = try storage.load()
         } catch {
-            loadError = error
-            return false
+            if loadError != nil {
+                loadError = error
+                return false
+            }
+            lastSaveError = error
+            return true
         }
+        let wasNotLoaded = loadError != nil
+        if wasNotLoaded { loadError = nil }
+        // Don't republish an unchanged document: every view would redraw.
+        if wasNotLoaded || loaded != data {
+            data = loaded
+            migrateGroupColorsIfNeeded()
+        }
+        return true
     }
 
     /// Gives up on stored data that can't be read and starts with an empty
@@ -182,14 +202,21 @@ public final class TimecardStore: ObservableObject {
     /// Tapping the timer that is already running "restarts" it: the in-progress
     /// run is recorded and a brand-new run begins immediately. Unknown ids are
     /// ignored.
+    ///
+    /// A run too short to record on its own (under ``minimumRecordedDuration``)
+    /// isn't discarded when another timer is started right after it: its elapsed
+    /// time rolls into the new run, which inherits the short run's start time. (On
+    /// a plain ``stopTimer(at:)`` there's nothing to carry into, so the short run
+    /// is still dropped.)
     public func startTimer(_ id: UUID, at date: Date? = nil) {
         guard let timer = data.timers.first(where: { $0.id == id }) else { return }
         let timestamp = date ?? now()
+        let carriedStart = carryOverStart(before: timestamp)
         recordActiveRun(stoppedAt: timestamp)
         data.activeRun = ActiveRun(
             timerID: timer.id,
             timerName: timer.name,
-            startedAt: timestamp
+            startedAt: carriedStart ?? timestamp
         )
         persist()
     }
@@ -221,6 +248,19 @@ public final class TimecardStore: ObservableObject {
         data.activeRun = nil
     }
 
+    /// The start time the next run should inherit from the run being stopped, or
+    /// nil when there's nothing to carry over. A run under
+    /// ``minimumRecordedDuration`` is never recorded on its own; rather than lose
+    /// that time when the user immediately starts another timer, the new run
+    /// absorbs it by adopting the short run's start. Mirrors the duration test in
+    /// ``recordActiveRun(stoppedAt:)`` so the two agree on the boundary.
+    private func carryOverStart(before date: Date) -> Date? {
+        guard let run = data.activeRun else { return nil }
+        let stop = max(date, run.startedAt)
+        guard stop.timeIntervalSince(run.startedAt) < Self.minimumRecordedDuration else { return nil }
+        return run.startedAt
+    }
+
     // MARK: Editing timers
 
     /// Adds a new timer and returns it. The name may be a folder path
@@ -234,13 +274,17 @@ public final class TimecardStore: ObservableObject {
     ///
     /// The returned timer carries a fresh, stable ``TimerDefinition/id`` that is
     /// preserved across later renames and folder moves.
+    ///
+    /// Paths are unique: if a timer already exists at this path, nothing is added
+    /// (or recolored) and that existing timer is returned instead.
     @discardableResult
     public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
         let path = TimerPath(name)
-        let timer = TimerDefinition(
-            name: path.isEmpty ? "Untitled" : path.rawValue,
-            createdAt: now()
-        )
+        let resolvedName = path.isEmpty ? "Untitled" : path.rawValue
+        if let existing = data.timers.first(where: { $0.path.rawValue == resolvedName }) {
+            return existing
+        }
+        let timer = TimerDefinition(name: resolvedName, createdAt: now())
         data.timers.append(timer)
         if let color {
             data.topLevelColors[timer.topLevelKey] = color
@@ -249,6 +293,34 @@ public final class TimecardStore: ObservableObject {
         }
         persist()
         return timer
+    }
+
+    /// Whether a timer other than `excluding` already exists at `name`'s path.
+    /// Paths are compared after normalization and are case-sensitive, so
+    /// `Work/Standup` and `Personal/Standup` are distinct.
+    public func timerExists(atPath name: String, excluding id: UUID? = nil) -> Bool {
+        let path = TimerPath(name)
+        guard !path.isEmpty else { return false }
+        return data.timers.contains { $0.id != id && $0.path.rawValue == path.rawValue }
+    }
+
+    /// Whether `name`'s path is an existing folder, i.e. some timer's path
+    /// strictly extends it (`Work` is a folder when `Work/Email` exists).
+    public func folderExists(atPath name: String) -> Bool {
+        let folder = TimerPath(name).components
+        guard !folder.isEmpty else { return false }
+        return data.timers.contains {
+            let comps = $0.path.components
+            return comps.count > folder.count && Array(comps.prefix(folder.count)) == folder
+        }
+    }
+
+    /// Whether a new timer may be added at `name`: it must be non-blank, not
+    /// another timer's path, and not an existing folder's. The last rule is what
+    /// keeps a folder-prefilled add field (`"Work/"`, which normalizes to
+    /// `Work`) from creating a stray `Work` timer beside the `Work` folder.
+    public func canAddTimer(named name: String) -> Bool {
+        !TimerPath(name).isEmpty && !timerExists(atPath: name) && !folderExists(atPath: name)
     }
 
     /// Replaces the entire state with a restored backup snapshot and persists
@@ -320,9 +392,14 @@ public final class TimecardStore: ObservableObject {
     /// timer's stable `id` is unchanged. If the timer is currently running, the
     /// active run's name is updated too so the header reflects the change. Past
     /// entries keep the name they were recorded under.
-    public func renameTimer(_ id: UUID, to name: String) {
+    ///
+    /// Paths are unique: a rename onto another timer's path is ignored. Returns
+    /// whether the timer now has the requested name.
+    @discardableResult
+    public func renameTimer(_ id: UUID, to name: String) -> Bool {
         let path = TimerPath(name)
-        guard !path.isEmpty, let index = data.timers.firstIndex(where: { $0.id == id }) else { return }
+        guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
+              let index = data.timers.firstIndex(where: { $0.id == id }) else { return false }
         let oldKey = data.timers[index].topLevelKey
         let wasRootOwned = data.timers[index].path.components.count == 1
         data.timers[index].name = path.rawValue
@@ -341,6 +418,7 @@ public final class TimecardStore: ObservableObject {
             }
         }
         persist()
+        return true
     }
 
     /// Renames a folder, re-pathing every timer inside it (and its subfolders)
@@ -350,26 +428,37 @@ public final class TimecardStore: ObservableObject {
     ///
     /// `newName` may itself contain `/` to move the folder deeper. Blank names,
     /// an empty `folderPath`, or a folder that matches nothing are ignored.
-    public func renameFolder(_ folderPath: [String], to newName: String) {
+    ///
+    /// Paths are unique: if any re-pathed timer would land on the path of a timer
+    /// outside the folder (e.g. merging into an existing folder with a same-named
+    /// timer), nothing is renamed. Returns whether the rename happened.
+    @discardableResult
+    public func renameFolder(_ folderPath: [String], to newName: String) -> Bool {
         let oldFolder = TimerPath(components: folderPath).components
         let newLeaf = TimerPath(newName)
-        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return }
+        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return false }
         let newFolder = Array(oldFolder.dropLast()) + newLeaf.components
 
-        var changed = false
+        // The new path for each timer inside the folder (strictly extending it).
+        var rebased: [Int: String] = [:]
         for index in data.timers.indices {
             let comps = data.timers[index].path.components
-            // A timer is *inside* the folder if its path strictly extends it.
             guard comps.count > oldFolder.count,
                   Array(comps.prefix(oldFolder.count)) == oldFolder else { continue }
-            let rebased = (newFolder + comps.dropFirst(oldFolder.count))
+            rebased[index] = (newFolder + comps.dropFirst(oldFolder.count))
                 .joined(separator: TimerPath.separator)
-            data.timers[index].name = rebased
-            if data.activeRun?.timerID == data.timers[index].id {
-                data.activeRun?.timerName = rebased
-            }
-            changed = true
         }
+        let staying = Set(data.timers.indices.filter { rebased[$0] == nil }
+            .map { data.timers[$0].path.rawValue })
+        guard !rebased.values.contains(where: staying.contains) else { return false }
+
+        for (index, path) in rebased {
+            data.timers[index].name = path
+            if data.activeRun?.timerID == data.timers[index].id {
+                data.activeRun?.timerName = path
+            }
+        }
+        let changed = !rebased.isEmpty
         if changed {
             // Renaming a *top-level* folder carries its shared color to the new
             // name (deeper renames don't change the top-level color key).
@@ -380,6 +469,7 @@ public final class TimecardStore: ObservableObject {
             ensureGroupColors()
             persist()
         }
+        return changed
     }
 
     /// Removes the timer with `id`. If it is currently running, its run is
@@ -529,10 +619,66 @@ public final class TimecardStore: ObservableObject {
         return (lower, upper)
     }
 
+    // MARK: Editing the running run
+
+    /// The limits within which the live run's start may be dragged: `lower` is the
+    /// end of the run immediately before it (start can't be pulled earlier than
+    /// that), and there is never an `upper` neighbor — its end is always "now".
+    /// Mirrors ``neighborBounds(forEntry:now:)`` for the in-progress run, which
+    /// isn't a recorded entry.
+    public func neighborBoundsForActiveRun() -> (lower: Date?, upper: Date?) {
+        guard let run = data.activeRun else { return (nil, nil) }
+        let lower = data.entries
+            .filter { $0.startedAt < run.startedAt }
+            .map { $0.stoppedAt }
+            .max()
+        return (lower, nil)
+    }
+
+    /// Adjusts the start time of the in-progress run (e.g. by dragging its start
+    /// handle on the timeline). Only the start moves — the end is always "now" —
+    /// and it is clamped so it can't precede the previous run's end or come within
+    /// `minimumDuration` of `now`. No-op when idle.
+    public func updateActiveRunStart(
+        _ startedAt: Date,
+        now: Date = Date(),
+        minimumDuration: TimeInterval = 60
+    ) {
+        guard let run = data.activeRun else { return }
+        var start = startedAt
+        if let lower = neighborBoundsForActiveRun().lower { start = max(start, lower) }
+        start = min(start, now.addingTimeInterval(-minimumDuration))
+        guard start != run.startedAt else { return }
+        data.activeRun?.startedAt = start
+        persist()
+    }
+
+    /// Reassigns the in-progress run to a different timer, keeping its start. The
+    /// header updates to the new timer immediately. Unknown timer ids and the idle
+    /// state are ignored.
+    public func reassignActiveRun(toTimer timerID: UUID) {
+        guard data.activeRun != nil,
+              let timer = data.timers.first(where: { $0.id == timerID }) else { return }
+        data.activeRun?.timerID = timer.id
+        data.activeRun?.timerName = timer.name
+        persist()
+    }
+
+    /// Stops the running timer and discards its in-progress run *without*
+    /// recording it — the "delete the currently-running entry" action from history
+    /// editing. Unlike ``stopTimer(at:)`` (which records the run), this throws the
+    /// run away entirely and leaves the app idle. No-op when idle.
+    public func discardActiveRun() {
+        guard data.activeRun != nil else { return }
+        data.activeRun = nil
+        persist()
+    }
+
     // MARK: Filling gaps
 
     /// A blank span on the timeline that a new run can fill, plus the timer to
-    /// assign it to (the run immediately before the gap).
+    /// assign it to: the run immediately after the gap (or the active run), else
+    /// the run immediately before it.
     public struct GapFill: Equatable {
         public let start: Date
         public let end: Date
@@ -541,7 +687,8 @@ public final class TimecardStore: ObservableObject {
     }
 
     /// If `time` falls in a *bounded* blank gap, returns the gap to fill and a
-    /// suggested timer (the previous run's). A gap is fillable only when it has a
+    /// suggested timer: the next run's (a completed run or the active run), or,
+    /// when the gap runs up to `now` with nothing after it, the previous run's. A gap is fillable only when it has a
     /// run on the earlier side (so it isn't the open-ended past) and a run / the
     /// active run / `now` on the later side, and `time` is not in the future or
     /// inside an existing run. Otherwise returns `nil`.
@@ -557,20 +704,28 @@ public final class TimecardStore: ObservableObject {
             .max(by: { $0.stoppedAt < $1.stoppedAt }) else { return nil }
         let lo = prev.stoppedAt
 
-        // Later bound: the nearest run starting at/after `time`, else the active
-        // run, else `now`.
+        // Later bound: the nearest run starting at/after `time` (completed or
+        // active), else `now`. That run, if any, supplies the timer.
         var hi = now
-        if let nextStart = data.entries.filter({ $0.startedAt >= time }).map({ $0.startedAt }).min() {
-            hi = min(hi, nextStart)
+        var timer = (id: prev.timerID, name: prev.timerName)
+        if let next = data.entries
+            .filter({ $0.startedAt >= time })
+            .min(by: { $0.startedAt < $1.startedAt }),
+           next.startedAt < hi {
+            hi = next.startedAt
+            timer = (next.timerID, next.timerName)
         }
-        if let run = data.activeRun, run.startedAt >= time { hi = min(hi, run.startedAt) }
+        if let run = data.activeRun, run.startedAt >= time, run.startedAt < hi {
+            hi = run.startedAt
+            timer = (run.timerID, run.timerName)
+        }
 
         guard hi > lo else { return nil }
-        return GapFill(start: lo, end: hi, timerID: prev.timerID, timerName: prev.timerName)
+        return GapFill(start: lo, end: hi, timerID: timer.id, timerName: timer.name)
     }
 
     /// Creates a run filling the bounded blank gap at `time` (see
-    /// ``gapFill(at:now:)``), assigned to the previous run's timer, and returns
+    /// ``gapFill(at:now:)``), assigned to its suggested timer, and returns
     /// its id so the caller can open it for editing — or `nil` if `time` isn't in
     /// a fillable gap.
     @discardableResult

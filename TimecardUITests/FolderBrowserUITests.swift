@@ -41,6 +41,43 @@ final class FolderBrowserUITests: XCTestCase {
         add(screenshot(app, name: "root-after-return"))
     }
 
+    /// Leaving the app and coming back must leave the grid intact. With the
+    /// lazy grid this failed: after reopening, the cells were still drawn in the
+    /// simulator but were gone from the accessibility tree (so VoiceOver and
+    /// this test couldn't find them). Whether that same breakage is what showed
+    /// as a blank folder on the phone is not confirmed.
+    func testSingleTimerFolderSurvivesLeavingAndReopeningTheApp() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_SEED"] = "crowdedRoot"
+        app.launch()
+        app.swipeRight()    // History → Home
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10), "Home should be showing")
+
+        let solo = app.descendants(matching: .any)["folder-Solo"]
+        let only = app.descendants(matching: .any)["timer-Only"]
+        for visit in 1...3 {
+            var swipes = 0
+            while !(solo.exists && solo.isHittable) && swipes < 10 {
+                app.swipeUp()
+                swipes += 1
+            }
+            XCTAssertTrue(solo.exists && solo.isHittable, "visit \(visit): the Solo folder should be reachable")
+            solo.tap()
+            XCTAssertTrue(only.waitForExistence(timeout: 2), "visit \(visit): the folder's timer should be shown")
+            XCTAssertTrue(only.isHittable, "visit \(visit): …and be on screen")
+            add(screenshot(app, name: "reopened-folder-visit-\(visit)"))
+
+            // Leave from inside the folder; coming back starts at the root.
+            XCUIDevice.shared.press(.home)
+            sleep(2)
+            app.activate()
+            XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.descendants(matching: .any)["timer-Timer 01"].waitForExistence(timeout: 3),
+                          "visit \(visit): reopening should show the root from its top")
+        }
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

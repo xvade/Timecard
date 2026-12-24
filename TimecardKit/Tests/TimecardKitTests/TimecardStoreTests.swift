@@ -137,14 +137,38 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 1, "a full minute is kept (only shorter is dropped)")
     }
 
-    func testSwitchingAwayFromSubMinuteRunDiscardsIt() {
+    func testSwitchingAwayFromSubMinuteRunCarriesTimeToNewTimer() {
         let work = store.addTimer(name: "Work")
         let email = store.addTimer(name: "Email")
         store.startTimer(work.id)
         advance(by: 20)              // quickly tapped the wrong timer
         store.startTimer(email.id)
-        XCTAssertTrue(store.entries.isEmpty, "the mistaken sub-minute run isn't recorded")
+        XCTAssertTrue(store.entries.isEmpty, "the short run isn't recorded on its own")
         XCTAssertEqual(store.activeRun?.timerID, email.id)
+        XCTAssertEqual(store.activeRun?.startedAt, epoch,
+                       "the new run inherits the short run's start (its 20s carry over)")
+    }
+
+    func testCarriedTimeIsIncludedWhenTheNewRunIsRecorded() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id)
+        advance(by: 20)              // 20s on Work, under a minute
+        store.startTimer(email.id)   // Email inherits Work's start
+        advance(by: 50)              // Email runs another 50s
+        store.stopTimer()
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries[0].timerID, email.id)
+        XCTAssertEqual(store.entries[0].duration, 70, "Work's 20s carried onto Email's 50s")
+    }
+
+    func testSwitchingAwayFromSubMinuteRunWithNoNewTimerStillDiscards() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id)
+        advance(by: 20)
+        store.stopTimer()            // plain stop, nothing to carry into
+        XCTAssertNil(store.activeRun)
+        XCTAssertTrue(store.entries.isEmpty, "a short run with no successor is still dropped")
     }
 
     func testStopWhenIdleIsNoOp() {
@@ -210,6 +234,40 @@ final class TimecardStoreTests: XCTestCase {
         let reloaded = TimecardStore(storage: storage, now: { self.clock })
         XCTAssertEqual(reloaded.timers.map(\.id), [work.id])
         XCTAssertEqual(reloaded.activeRun?.timerID, work.id)
+    }
+
+    func testReloadPicksUpChangesWrittenByAnotherStore() {
+        // Two stores over the same storage stand in for the app and an App
+        // Intent running in a separate process against the same file.
+        let work = store.addTimer(name: "Work")
+        let intentSideStore = TimecardStore(storage: storage, now: { self.clock })
+
+        // The "intent" starts a timer; the app's in-memory copy is now stale.
+        intentSideStore.startTimer(work.id)
+        XCTAssertNil(store.activeRun)
+
+        // Reloading on foreground reconciles it from disk.
+        store.reload()
+        XCTAssertEqual(store.activeRun?.timerID, work.id)
+
+        // And a stop written elsewhere is likewise picked up.
+        intentSideStore.stopTimer(at: clock.addingTimeInterval(120))
+        store.reload()
+        XCTAssertNil(store.activeRun)
+    }
+
+    func testReloadLeavesStateIntactWhenStorageFails() {
+        let work = TimerDefinition(name: "Work")
+        let flaky = FlakyTimecardStorage(TimecardData(timers: [work]))
+        let s = TimecardStore(storage: flaky, now: { self.clock })
+        s.startTimer(work.id)
+        XCTAssertEqual(s.activeRun?.timerID, work.id)
+
+        // A failed load must not wipe the live in-memory state.
+        flaky.failLoads = true
+        s.reload()
+        XCTAssertEqual(s.activeRun?.timerID, work.id, "state is preserved when load throws")
+        XCTAssertNotNil(s.lastSaveError, "the failure is surfaced")
     }
 
     func testAutosaveWritesCurrentState() {
@@ -304,12 +362,39 @@ final class TimecardStoreTests: XCTestCase {
         return (work.id, email.id, epoch.addingTimeInterval(now))
     }
 
-    func testGapFillBetweenRunsUsesPreviousTimer() {
+    func testGapFillBetweenRunsUsesNextTimer() {
         let s = makeGappyStore()
         let gap = store.gapFill(at: epoch.addingTimeInterval(900), now: s.now)
         XCTAssertEqual(gap?.start, epoch.addingTimeInterval(600), "gap starts at the previous run's end")
         XCTAssertEqual(gap?.end, epoch.addingTimeInterval(1200), "gap ends at the next run's start")
-        XCTAssertEqual(gap?.timerID, s.work, "new run inherits the previous run's timer")
+        XCTAssertEqual(gap?.timerID, s.email, "new run takes the next run's timer")
+        XCTAssertEqual(gap?.timerName, "Email")
+    }
+
+    func testGapFillUpToNowFallsBackToPreviousTimer() {
+        let s = makeGappyStore()   // last run ends at 1800, now is 3600, idle
+        let gap = store.gapFill(at: epoch.addingTimeInterval(2400), now: s.now)
+        XCTAssertEqual(gap?.start, epoch.addingTimeInterval(1800))
+        XCTAssertEqual(gap?.end, s.now, "nothing after: the gap runs up to now")
+        XCTAssertEqual(gap?.timerID, s.email, "with nothing after, the previous run's timer is used")
+    }
+
+    func testGapFillBeforeActiveRunUsesActiveRunsTimer() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(email.id, at: epoch.addingTimeInterval(1200))   // active, still running
+        let gap = store.gapFill(at: epoch.addingTimeInterval(900), now: epoch.addingTimeInterval(1500))
+        XCTAssertEqual(gap?.timerID, email.id, "the running timer counts as the entry after")
+    }
+
+    func testGapFillPicksTheNearestLaterRun() {
+        let a = store.addTimer(name: "A"), b = store.addTimer(name: "B"), c = store.addTimer(name: "C")
+        store.startTimer(a.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(b.id, at: epoch.addingTimeInterval(1200)); store.stopTimer(at: epoch.addingTimeInterval(1800))
+        store.startTimer(c.id, at: epoch.addingTimeInterval(2400)); store.stopTimer(at: epoch.addingTimeInterval(3000))
+        XCTAssertEqual(store.gapFill(at: epoch.addingTimeInterval(900), now: epoch.addingTimeInterval(4000))?.timerID, b.id)
+        XCTAssertEqual(store.gapFill(at: epoch.addingTimeInterval(2000), now: epoch.addingTimeInterval(4000))?.timerID, c.id)
     }
 
     func testGapFillBeforeFirstRunIsNil() {  // open-ended past
@@ -345,7 +430,7 @@ final class TimecardStoreTests: XCTestCase {
         let created = store.entries.first { $0.id == id }
         XCTAssertEqual(created?.startedAt, epoch.addingTimeInterval(600))
         XCTAssertEqual(created?.stoppedAt, epoch.addingTimeInterval(1200))
-        XCTAssertEqual(created?.timerID, s.work)
+        XCTAssertEqual(created?.timerID, s.email)
     }
 
     func testCreateGapFillEntryInFutureReturnsNilAndAddsNothing() {
@@ -391,6 +476,94 @@ final class TimecardStoreTests: XCTestCase {
                        "the running timer bounds the previous entry's end")
     }
 
+    // MARK: Editing the running run
+
+    func testUpdateActiveRunStartMovesStartAndPersists() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let now = epoch.addingTimeInterval(3600)
+        let before = storage.saveCount
+
+        let newStart = epoch.addingTimeInterval(600)      // 10 min later
+        store.updateActiveRunStart(newStart, now: now)
+
+        XCTAssertEqual(store.activeRun?.startedAt, newStart)
+        XCTAssertGreaterThan(storage.saveCount, before, "editing the running start persists")
+    }
+
+    func testUpdateActiveRunStartPreservesIdentity() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let id = store.activeRun?.id
+        store.updateActiveRunStart(epoch.addingTimeInterval(60), now: epoch.addingTimeInterval(3600))
+        XCTAssertEqual(store.activeRun?.id, id, "the run keeps its id across a start edit")
+    }
+
+    func testUpdateActiveRunStartClampsToPreviousRunEnd() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        store.stopTimer(at: epoch.addingTimeInterval(600))            // entry ends at +600
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200)) // running, starts at +1200
+
+        // Try to drag the start back before the previous run's end.
+        store.updateActiveRunStart(epoch.addingTimeInterval(120), now: epoch.addingTimeInterval(3600))
+        XCTAssertEqual(store.activeRun?.startedAt, epoch.addingTimeInterval(600),
+                       "start clamps to the previous run's end")
+    }
+
+    func testUpdateActiveRunStartClampsToNowMinusMinimum() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let now = epoch.addingTimeInterval(3600)
+
+        // Try to drag the start past "now" — it must stay at least a minute back.
+        store.updateActiveRunStart(now.addingTimeInterval(120), now: now)
+        XCTAssertEqual(store.activeRun?.startedAt, now.addingTimeInterval(-60),
+                       "start can't come within a minute of now")
+    }
+
+    func testDiscardActiveRunStopsWithoutRecording() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        advance(by: 600)                                   // well over the minimum
+
+        store.discardActiveRun()
+
+        XCTAssertNil(store.activeRun, "the timer is stopped")
+        XCTAssertTrue(store.entries.isEmpty, "the run is discarded, not recorded")
+    }
+
+    func testDiscardActiveRunWhenIdleIsNoOp() {
+        let before = storage.saveCount
+        store.discardActiveRun()
+        XCTAssertEqual(storage.saveCount, before)
+    }
+
+    func testReassignActiveRunChangesTimerKeepingStart() {
+        let work = store.addTimer(name: "Work")
+        let email = store.addTimer(name: "Email")
+        store.startTimer(work.id, at: epoch)
+        let id = store.activeRun?.id
+
+        store.reassignActiveRun(toTimer: email.id)
+
+        XCTAssertEqual(store.activeRun?.timerID, email.id)
+        XCTAssertEqual(store.activeRun?.timerName, "Email")
+        XCTAssertEqual(store.activeRun?.startedAt, epoch, "reassign keeps the start time")
+        XCTAssertEqual(store.activeRun?.id, id, "reassign keeps the run's id")
+    }
+
+    func testNeighborBoundsForActiveRunLowerIsPreviousEnd() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch); store.stopTimer(at: epoch.addingTimeInterval(600))
+        store.startTimer(work.id, at: epoch.addingTimeInterval(1200))
+
+        let bounds = store.neighborBoundsForActiveRun()
+        XCTAssertEqual(bounds.lower, epoch.addingTimeInterval(600),
+                       "lower bound is the previous run's end")
+        XCTAssertNil(bounds.upper, "the running run has no upper neighbor — its end is now")
+    }
+
     func testRestoreReplacesAllStateAndPersists() {
         // Start from some existing, running state.
         let old = store.addTimer(name: "Old Timer")
@@ -410,4 +583,22 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertNil(store.activeRun, "restored snapshot had no running timer")
         XCTAssertEqual(storage.stored.timers.map(\.name), ["Work"], "restore is persisted")
     }
+}
+
+/// In-memory storage whose `load()` can be flipped to throw, so tests can drive
+/// ``TimecardStore/reload()``'s failure path after a successful initial load.
+private final class FlakyTimecardStorage: TimecardStorage {
+    private(set) var stored: TimecardData
+    var failLoads = false
+
+    init(_ initial: TimecardData) { stored = initial }
+
+    func load() throws -> TimecardData {
+        if failLoads { throw CocoaError(.fileReadCorruptFile) }
+        return stored
+    }
+
+    func save(_ data: TimecardData) throws { stored = data }
+
+    func setAsideStoredData() throws {}
 }

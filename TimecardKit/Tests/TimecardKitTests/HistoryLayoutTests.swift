@@ -77,6 +77,31 @@ final class HistoryLayoutTests: XCTestCase {
         XCTAssertEqual(events[0].duration, 45 * 60)
     }
 
+    func testSubMinuteActiveRunDrawnAtMinimumLength() {
+        // Running only 20s: it should render as a full minute so it stays tappable.
+        let run = ActiveRun(timerID: UUID(), timerName: "Work", startedAt: at(2026, 6, 6, 16))
+        let now = at(2026, 6, 6, 16).addingTimeInterval(20)
+        let events = HistoryLayout.events(from: [], activeRun: run, now: now,
+                                          onDayStarting: day(2026, 6, 6), calendar: calendar)
+        XCTAssertEqual(events.count, 1)
+        XCTAssertTrue(events[0].isInProgress)
+        XCTAssertEqual(events[0].start, run.startedAt)
+        XCTAssertEqual(events[0].duration, 60, "a sub-minute run is padded up to one minute")
+
+        let runs = HistoryLayout.timelineRuns(from: [], activeRun: run, now: now, calendar: calendar)
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(runs[0].duration, 60)
+    }
+
+    func testActiveRunPastAMinuteIsNotPadded() {
+        // Once past a minute the block simply ends at now (no padding).
+        let run = ActiveRun(timerID: UUID(), timerName: "Work", startedAt: at(2026, 6, 6, 16))
+        let now = at(2026, 6, 6, 16).addingTimeInterval(200)
+        let runs = HistoryLayout.timelineRuns(from: [], activeRun: run, now: now, calendar: calendar)
+        XCTAssertEqual(runs[0].end, now)
+        XCTAssertEqual(runs[0].duration, 200)
+    }
+
     func testActiveRunSpanningMidnightShowsOnToday() {
         // Started 23:00 yesterday, still running at 01:00 today.
         let run = ActiveRun(timerID: UUID(), timerName: "Overnight", startedAt: at(2026, 6, 6, 23))

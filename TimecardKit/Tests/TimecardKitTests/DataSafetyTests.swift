@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import TimecardKit
 
@@ -144,6 +145,70 @@ final class FailedLoadTests: XCTestCase {
         XCTAssertNotNil(store.loadError)
         XCTAssertTrue(store.timers.isEmpty)
         XCTAssertEqual(stuck.saveCount, 0)
+    }
+}
+
+/// `reload()` on a store that is already loaded: the app calls it every time it
+/// becomes active, to pick up what an App Intent may have written meanwhile.
+final class ReloadTests: XCTestCase {
+    private let work = TimerDefinition(name: "Work")
+    private var saved: TimecardData {
+        TimecardData(timers: [work], topLevelColors: ["Work": .presets[0]])
+    }
+
+    /// The whole sequence that used to empty the app: started in the background
+    /// before the phone's first unlock (by a location update or a Shortcut), it
+    /// can't read its file; the user unlocks and opens it; leaving the
+    /// background triggers the autosave before the reload.
+    func testLaunchBeforeFirstUnlockThenOpeningTheAppKeepsTheData() {
+        let saved = self.saved
+        let storage = InMemoryTimecardStorage(initial: saved)
+        storage.loadError = Unreadable()
+        let store = TimecardStore(storage: storage)
+
+        storage.loadError = nil          // the phone is unlocked
+        store.autosave()                 // background -> inactive
+        XCTAssertEqual(storage.stored, saved, "the autosave must not write the placeholder")
+        XCTAssertTrue(store.reload())    // inactive -> active
+        XCTAssertEqual(store.timers, [work])
+    }
+
+    func testPicksUpDataWrittenBehindTheStore() throws {
+        let storage = InMemoryTimecardStorage(initial: saved)
+        let store = TimecardStore(storage: storage)
+        var changed = saved
+        changed.timers.append(TimerDefinition(name: "Work2"))
+        changed.topLevelColors["Work2"] = .presets[1]
+        try storage.save(changed)
+
+        XCTAssertTrue(store.reload())
+        XCTAssertEqual(store.timers.map(\.name), ["Work", "Work2"])
+    }
+
+    func testAnUnchangedDocumentIsNotRepublished() {
+        let store = TimecardStore(storage: InMemoryTimecardStorage(initial: saved))
+        var publishes = 0
+        let watching = store.objectWillChange.sink { publishes += 1 }
+        store.reload()
+        XCTAssertEqual(publishes, 0, "nothing changed, so no view needs to redraw")
+        watching.cancel()
+    }
+
+    /// After a failed save, memory holds changes storage doesn't. Re-reading
+    /// storage then would throw them away.
+    func testDoesNotDiscardChangesThatCouldNotBeSaved() {
+        let storage = InMemoryTimecardStorage(initial: saved)
+        let store = TimecardStore(storage: storage)
+        storage.saveError = DiskFull()
+        store.addTimer(name: "Unsaved")
+        XCTAssertNotNil(store.lastSaveError)
+
+        XCTAssertTrue(store.reload())
+        XCTAssertEqual(store.timers.map(\.name), ["Work", "Unsaved"])
+
+        storage.saveError = nil
+        store.persist()
+        XCTAssertEqual(storage.stored.timers.map(\.name), ["Work", "Unsaved"])
     }
 }
 

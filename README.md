@@ -13,10 +13,11 @@ timer to switch to it, and export your history as CSV to your laptop.
   timer that's already running **restarts** it (records the current run and
   begins a fresh one).
 - **Fixed Stop button** — always present, not user-editable; ends the current
-  run and leaves the app idle. A run that finishes under a minute is treated as
-  an accidental tap and dropped rather than recorded.
+  run and leaves the app idle. A run under a minute is treated as an accidental
+  tap: stopping it drops it rather than recording it, while switching to another
+  timer carries its time over (the new run inherits its start).
 - **History** — swipe left from Home for a Calendar-style timeline of past runs
-  (swipe right to return). Each day is a full 24-hour grid; runs are colored
+  (swipe right to return). Each day is a full-day grid (25 hours on the day DST ends, with 1 AM shown twice, and 23 when it starts); runs are colored
   blocks sized to their real duration so they tile without overlapping (only one
   timer runs at a time), each labeled with the timer's name when it's tall
   enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
@@ -31,13 +32,21 @@ timer to switch to it, and export your history as CSV to your laptop.
   frame), and as runs grow they reveal their name / shrink it away. You can zoom
   in far enough to comfortably select and edit even ~1-minute runs.
 - **Edit a run** — tap a recorded block to enter edit mode: everything else dims,
+  the selected block is labeled with its full path (`Work/Email`, not `Email`),
   and you drag the start/end handles (with live time labels) to correct the run's
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's
   edge, as if the timer had been switched at that moment. Tap the block again for
   a details popup to **delete** it or **change its timer** (by browsing the same
-  folder UI as the home screen). Tap the dimmed area to finish.
+  folder UI as the home screen). The timeline still scrolls while you're editing
+  (a handle drag suspends scrolling just for its duration); tap the dimmed area to
+  finish.
+- **Edit the running timer** — the in-progress run is editable too: only its
+  **start** is draggable (its end is always "now"), and its details popup can
+  reassign it to another timer or **delete it — which stops the timer** and
+  discards the run.
 - **Add a run by tapping a gap** — tapping blank space between two runs creates a
-  run filling that gap (assigned to the previous run's timer) and drops you into
+  run filling that gap (assigned to the next run's timer, the running timer if
+  that comes next, or the previous run's when nothing follows) and drops you into
   edit mode to adjust it. Tapping the open-ended past (before the first run) or
   the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is
@@ -65,10 +74,32 @@ timer to switch to it, and export your history as CSV to your laptop.
   than always leading the list or trailing its earliest run. You can also add,
   rename, recolor, delete, and re-folder timers (rename a folder to re-path
   everything inside it). To reorder a subfolder's own contents, open it on the
-  home screen and tap Edit there.
-- **Export** — share all completed runs as a CSV, or the complete state (timers,
-  colors, order, runs, the running timer) as JSON, via AirDrop, Messages, Mail,
-  "Save to Files", etc.
+  home screen and tap Edit there. Each full path is unique: adding or renaming a
+  timer onto a path another timer already has (or renaming a folder so its
+  contents would collide) is blocked with a message, though the same name in
+  different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
+  can't take a folder's path either (no `Work` timer beside a `Work` folder).
+- **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
+  tap records the rating and the time to its own CSV. A haptic and a 2-second
+  highlight on the pressed button confirm it. The highlight vanishes at once if
+  you swipe away or leave the app, so the app never shows past ratings.
+- **Mood Lock Screen banner** — a Live Activity on the Lock Screen (and in the
+  Dynamic Island) counts the time since your last mood rating. It shows only the
+  elapsed time, never the rating. iOS caps a Live Activity at 8 hours (plus up
+  to 4 more on screen once ended) and only lets the app start one while it's
+  open, so the app starts a fresh one on every rating and whenever you open it
+  (if the current one is over an hour old). Open the app or rate your mood at
+  least every ~8 hours and it never disappears. Turn it off in iOS Settings ›
+  Timecard › Live Activities.
+- **Export** — **Export…** (top-right menu) shares a folder holding all three
+  CSVs (runs, locations, moods) via AirDrop, "Save to Files", etc. **Export
+  JSON…** shares the complete timecard state (timers, colors, order, runs, the
+  running timer) as one JSON file. See below.
+- **Location tracking** — records your position constantly in the background
+  (time, longitude, latitude) to its own CSV, included in the export.
+  **Settings** (in the top-right menu) turns it on/off
+  and sets how often a position is recorded, from every 15 seconds to hourly
+  (default: every minute). See below.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
   and a full JSON snapshot in the app's Documents folder, exposed to the Files
   app and Finder, plus a dated copy of the snapshot per day for the last 30
@@ -78,11 +109,17 @@ timer to switch to it, and export your history as CSV to your laptop.
   a 5-minute safety-net timer while running. An in-progress timer resumes
   automatically if the app is relaunched.
 - **Never saves over data it couldn't read** — if the data file can't be read at
-  launch (the phone hasn't been unlocked since it restarted, the file is
-  damaged, or it comes from a newer version), the app shows that instead of
+  launch (the phone hasn't been unlocked since it restarted — location updates
+  and Shortcuts can start the app that early — the file is damaged, or it comes
+  from a newer version), the app shows that instead of
   opening empty, saves nothing, and retries by itself when it becomes active or
   the phone is unlocked. A save or backup that fails is shown on the Home screen
   with a Retry.
+- **Shortcuts & Siri** — **Start Timer** (pick which one), **Stop Timer**, and
+  **Current Timer** actions, available in the Shortcuts app and by voice with no
+  setup (e.g. "Start Standup in Timecard", "What's running in Timecard").
+  Starting a timer this way behaves exactly like tapping its button, and the app
+  picks up the change when it next comes to the foreground.
 - **Light & dark mode** — follows the system appearance automatically (the UI is
   built entirely from semantic system colors).
 
@@ -92,8 +129,10 @@ timer to switch to it, and export your history as CSV to your laptop.
 Timecard/
 ├── Timecard.xcodeproj         # The iOS app project (open this)
 ├── Timecard/                  # App target — SwiftUI UI layer
-│   ├── TimecardApp.swift      #   App entry point; owns the store
-│   ├── ContentView.swift      #   Paged root (Home ⟷ History) + HomeView
+│   ├── TimecardApp.swift      #   App entry point; injects the shared store
+│   ├── AppStore.swift         #   The one TimecardStore shared by UI + intents
+│   ├── TimecardIntents.swift  #   App Intents for Shortcuts / Siri
+│   ├── ContentView.swift      #   Paged root (Mood ⟷ Home ⟷ History) + HomeView
 │   ├── HistoryView.swift      #   Calendar-style day-timeline history screen
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
@@ -105,17 +144,33 @@ Timecard/
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
 │   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
+│   ├── UITestSupport.swift    #   In-memory seed data when launched with UITEST=1
+│   ├── LocationTracker.swift  #   Background CLLocationManager -> location log
+│   ├── SettingsView.swift     #   Location on/off + recording frequency
+│   ├── MoodView.swift         #   Mood page: -5…5 buttons -> mood log
+│   ├── MoodActivityController.swift # Starts/refreshes the mood Live Activity
 │   └── Assets.xcassets        #   App icon + accent color placeholders
+├── TimecardWidgets/           # Widget extension: draws the mood Live Activity
+│   ├── TimecardWidgetsBundle.swift # Lock Screen + Dynamic Island views
+│   └── MoodActivityAttributes.swift # Shared with the app target
+├── TimecardUITests/           # XCUITests for history gestures (zoom, edit, midnight runs)
+├── Toggl Import/              # One-off Python scripts migrating Toggl Track history in
+│                              #   (convert.py → import CSV; make_backup.py → restorable JSON)
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
     │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
     │   ├── HistoryLayout.swift#   Arranges runs on the timeline (per-day DayEvent + whole-run TimelineRun)
+    │   ├── TimelineGeometry.swift # Timeline's vertical axis: real day lengths across DST
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
     │   ├── BackupWriter.swift #   Auto-backup: CSV history + JSON snapshot + dated daily copies
+    │   ├── LocationLog.swift  #   Location CSV format, append-only log, sampling throttle
+    │   ├── MoodLog.swift      #   Mood CSV format + append-only log
+    │   ├── AppendOnlyCSVFile.swift # Shared grow-only CSV file behind both logs
+    │   ├── DataExport.swift   #   Writes the export folder (runs + locations + moods)
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -162,13 +217,24 @@ xcodebuild test -scheme Timecard \
 
 The toolbar menu (top right) offers two exports.
 
-**Share JSON…** sends the complete state as one JSON document — every timer
-with its color and position, every completed run, and the timer that is running.
-It is the same document as the automatic `Timecard-Backup.json` (see below), so
-**Restore from Backup…** reads it back, and nothing is left out of it.
+**Export JSON…** sends the complete timecard state as one JSON document: every
+timer with its color and position, every completed run, and the timer that is
+running. It is the same document as the automatic `Timecard-Backup.json` (see
+below), so **Restore from Backup…** reads it back. It does not include the
+location and mood logs, which live in their own CSV files.
 
-**Share CSV…** sends the run history only, for a spreadsheet. Each completed run
-is one CSV row. Columns:
+**Export…** writes a folder named `Timecard-Export-<date>-<time>` containing:
+
+- **`Timecard-Runs.csv`**: completed runs (below).
+- **`Timecard-Locations.csv`**: the location log (see *Location tracking*).
+- **`Timecard-Moods.csv`**: the mood log, with columns `time` (ISO 8601, local
+  time with offset) and `mood` (-5 to 5).
+
+All three files are always included, even if one is still empty (header row
+only). It's shared as a folder, so use a destination that accepts folders, such
+as AirDrop to a Mac or Save to Files.
+
+Each completed run is one row of `Timecard-Runs.csv`. Columns:
 
 | Column             | Example                       | Notes                                  |
 |--------------------|-------------------------------|----------------------------------------|
@@ -183,6 +249,30 @@ if a timer is renamed or moved between folders, while `timer_name` is the path a
 the moment each run was recorded. Only **completed** runs are exported — a timer
 still running has no stop time. Stop (or switch) the timer before exporting to
 include the latest run.
+
+## Location tracking
+
+Location is tracked continuously in the background (the `location` background
+mode, never auto-paused), and one position is kept per **recording interval** set
+in Settings. Each kept position is appended to **`Timecard-Locations.csv`** in the
+app's Documents folder, which is both the storage and what **Export…** copies.
+Columns:
+
+| Column      | Example                     | Notes                              |
+|-------------|-----------------------------|------------------------------------|
+| `time`      | `2026-06-05T09:00:00-07:00` | ISO 8601, local time with offset   |
+| `longitude` | `-122.301234`               | decimal degrees, 6 places (~0.1 m) |
+| `latitude`  | `47.654321`                 | decimal degrees, 6 places (~0.1 m) |
+
+- **Permission:** the app asks on first launch. With **Always**, tracking also
+  resumes on its own if iOS terminates the app (significant-change monitoring
+  relaunches it). With **While Using**, it keeps recording in the background,
+  with a blue status-bar indicator, but stops if the app is closed.
+- **Battery:** GPS stays on the whole time, whatever the interval, so expect a
+  noticeable battery cost. The interval controls how much is *recorded*, not how
+  often the hardware wakes up.
+- **Not in the JSON backup:** location history lives only in its CSV, so
+  **Restore from Backup…** neither restores nor clears it.
 
 ## Automatic backups
 
@@ -205,7 +295,7 @@ so you can reach both backups — and the live `timecard.json` — without Xcode
 
 - **On the phone:** Files app → Browse → On My iPhone → **Timecard**.
 - **From a Mac:** connect the phone, open Finder → the device → **Files** tab →
-  **Timecard**, and drag the files out. (Or AirDrop the CSV via the Export button.)
+  **Timecard**, and drag the files out. (Or AirDrop them via the Export button.)
 - The folder is also included in encrypted Finder/iTunes and iCloud device
   backups.
 
