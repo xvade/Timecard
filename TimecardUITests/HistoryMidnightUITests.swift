@@ -9,8 +9,9 @@ final class HistoryMidnightUITests: XCTestCase {
         app.launch()
 
         // UI tests open on History, scrolled to "now" (the bottom). The seed's
-        // "Overnight" run straddles today's midnight, well above now — scroll up
-        // (swipe down) until it's on screen.
+        // "Overnight" run straddles the most recent midnight that is at least
+        // six and a half hours back, so it is above now — scroll up (swipe down)
+        // until it's on screen.
         let overnight = app.descendants(matching: .any)["event-Overnight"]
         XCTAssertTrue(overnight.waitForExistence(timeout: 10), "the overnight run should be in the timeline")
 

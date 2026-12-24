@@ -41,17 +41,22 @@ enum UITestSupport {
         let errands = TimerDefinition(name: "Personal/Errands", color: .presets[4])
         // A 1-minute run for the zoom-in-to-edit-tiny-runs test.
         let quick = TimerDefinition(name: "Quick", color: .presets[3])
-        // A run that straddles today's midnight, for the single-block test.
+        // A run that straddles a midnight, for the single-block test.
         let overnight = TimerDefinition(name: "Overnight", color: .presets[1])
 
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
-        let midnight = Calendar.current.startOfDay(for: now)
+        // The midnight the "Overnight" run straddles: the latest one far enough
+        // back that the run (which ends half an hour after it) is over well
+        // before "Focus" starts five hours ago. Pinning it to *today's* midnight
+        // made it overlap the runs below whenever the tests ran in the small
+        // hours, and overlapping runs clamp each other's edits.
+        let midnight = Calendar.current.startOfDay(for: ago(390))
 
         // "Focus" (the block the tests drag) runs 5h–3h ago, then a 1-hour gap
         // before "Email" — so the end handle has room to drag but clamps at
         // Email's start (the neighbor-bound test relies on this).
         let entries = [
-            // 23:30 yesterday → 00:30 today: crosses one day boundary.
+            // 23:30 → 00:30 across that midnight: crosses one day boundary.
             TimeEntry(timerID: overnight.id, timerName: overnight.name,
                       startedAt: midnight.addingTimeInterval(-1800), stoppedAt: midnight.addingTimeInterval(1800)),
             TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(300), stoppedAt: ago(180)),
