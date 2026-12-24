@@ -100,7 +100,11 @@ timer to switch to it, and export your history as CSV to your laptop.
   - **Pick one** — an ordinary folder.
   - **Pick one from each** — its children are *lists* (add them with **Add
     List**, open one to add its options), asked top row first. The page also
-    lists the timers made through it so far; swipe one to forget it.
+    lists the timers made through it so far; swipe one to forget it. Adding
+    or removing a *list* changes what a complete pick is, so the timers made
+    so far stop matching and go away (their recorded time stays in History);
+    the editor asks first. Adding or removing an *option* affects only the
+    timers that used it.
 
   Changing a folder of folders (`School/lecture/CSE 312`,
   `School/homework/CSE 312`, …) to "pick one from each" keeps every timer in
@@ -116,8 +120,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   (or renaming a folder so its contents would collide) is blocked with a
   message, though the same name in different folders (`Work/Standup`,
   `Personal/Standup`) is fine. A new timer can't take a folder's path either
-  (no `Work` timer beside a `Work` folder). Deleting a folder that has anything
-  in it asks first.
+  (no `Work` timer beside a `Work` folder). A path can't lead into a "pick one
+  from each" folder: its lists and options are added on its own pages.
+  Deleting a folder that has anything in it asks first.
 - **Mood and focus** — swipe right from Home for a page in two halves: **focus**
   on the left and **mood** on the right, each eleven buttons, 5 at the top down
   to -5. Each tap records the rating and the time, focus to `Timecard-Focus.csv`

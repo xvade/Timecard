@@ -42,6 +42,8 @@ first pass had been made against the older `main`.
         - color is still per top-level group (the review suggested a color per node)
         - folders made with the new Add Folder button can be empty and stay; a folder made by typing a path still goes away with its last timer
         - deleting a folder is now possible from Edit (swipe); it asks first unless the folder is empty
+        - adding or removing one of the lists of a "pick one from each" folder makes the timers already made through it go away (a timer made of two picks can't match three lists); Edit asks first, and recorded time stays in History
+        - nothing can be moved into a "pick one from each" folder by typing a path; its lists and options are added on its own pages
     - Not done: a run still names one timer id (the combination's), not the list of picks; a deleted timer's runs stay in History by name, as before.
 - [x] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
     - `main` already draws a running timer under a minute old as a full minute (488a5c5) and makes the running block editable (985342d). A minute is still only a sliver when zoomed out (under half a point at the smallest zoom).

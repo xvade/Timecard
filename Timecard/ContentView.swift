@@ -240,7 +240,7 @@ struct HomeView: View {
             .alert("Couldn't Rename Folder", isPresented: renameFolderConflictBinding) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("A timer with the same name already exists in “\(renameFolderConflict ?? "")”, so renaming would create a duplicate.")
+                Text("“\(renameFolderConflict ?? "")” can't be used: a timer with the same name already exists there, or it is inside a folder that asks for one pick from each list.")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }

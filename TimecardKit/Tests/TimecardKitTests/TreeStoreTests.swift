@@ -219,6 +219,37 @@ final class TreeStoreTests: XCTestCase {
         XCTAssertTrue(store.canAddTimer(named: "schoolwork"))
     }
 
+    func testNothingIsMovedIntoAnAndNodeByPath() throws {
+        let ids = try makeSchool()
+        let made = try XCTUnwrap(store.startTimer(forLeaves: [ids.cse, ids.lecture]))
+        let lunch = store.addTimer(name: "Lunch")
+        store.addTimer(name: "Misc/Email")
+        let before = store.tree
+
+        XCTAssertFalse(store.renameTimer(lunch.id, to: "school/Lunch"))
+        XCTAssertFalse(store.renameTimer(lunch.id, to: "school/class/Lunch"))
+        XCTAssertFalse(store.renameFolder(["Misc"], to: "school/Misc"), "would become a third list")
+        XCTAssertFalse(store.renameFolder(["Misc"], to: "school"), "would merge into the and node")
+        XCTAssertFalse(store.renameFolder(["school", "class"], to: "activity"), "would merge two lists")
+        let detached = store.addTimer(name: "school/class/CSE 333")
+        XCTAssertFalse(store.timers.contains { $0.id == detached.id })
+
+        XCTAssertEqual(store.tree, before)
+        XCTAssertEqual(store.timers.map(\.name), ["school/CSE 312/lecture", "Lunch", "Misc/Email"])
+        XCTAssertEqual(store.activeRun?.timerID, made.id, "the timer made through it is untouched")
+    }
+
+    func testAnAndNodeCanBeMovedWholeAndItsListsRenamed() throws {
+        let ids = try makeSchool()
+        let made = try XCTUnwrap(store.startTimer(forLeaves: [ids.cse, ids.lecture]))
+        XCTAssertTrue(store.renameFolder(["school", "class"], to: "course"), "a list's label is not part of any name")
+        XCTAssertTrue(store.renameFolder(["school"], to: "uw/school"))
+        XCTAssertEqual(store.tree.node(ids.school)?.kind, .and)
+        XCTAssertEqual(store.timers.map(\.name), ["uw/school/CSE 312/lecture"])
+        XCTAssertEqual(store.timers.first?.id, made.id)
+        XCTAssertEqual(store.activeRun?.timerName, "uw/school/CSE 312/lecture")
+    }
+
     func testAnAndNodeListsTheTimersMadeThroughIt() throws {
         let ids = try makeSchool()
         let timer = try XCTUnwrap(store.startTimer(forLeaves: [ids.cse, ids.lecture]))
