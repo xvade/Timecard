@@ -56,6 +56,22 @@ final class EditTimersUITests: XCTestCase {
         add(screenshot(app, name: "edit-inside-folder"))
     }
 
+    /// The data menu offers both exports: the CSV history and the full JSON.
+    func testDataMenuOffersCSVAndJSONExport() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let menu = app.buttons["Data"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        XCTAssertTrue(app.buttons["Share CSV…"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Share JSON…"].exists, "the full JSON export should be offered")
+        XCTAssertTrue(app.buttons["Share JSON…"].isEnabled)
+        add(screenshot(app, name: "data-menu"))
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

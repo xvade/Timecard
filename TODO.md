@@ -20,7 +20,7 @@ Order of work: bug fixes, then things to change, then features to add.
 
 ## Things to change
 
-- [ ] export the full json (make exporting the full json an option in addition to exporting the csv, we'll move to just exporting the json eventually)
+- [x] export the full json (make exporting the full json an option in addition to exporting the csv, we'll move to just exporting the json eventually)
 - [ ] rearrange data. timers should be stored in an and-or tree. The root of it should be an or, in the sense that you pick "school OR admin OR ... OR misc". And nodes are useful for things like picking from a list of classes AND a list of activities one does in those classes (homework, lecture, exam, etc). When the user taps on an or node, they should see their choices, with the leftmost child presented first and rightmost last. When they tap on an and node, they should immediately enter the leftmost node associated with the and. Once they've satisfied that node, they should be displayed choices for the next leftmost node, and so on. These instructions might be unclear. Please seek clarification from me as necessary.
 - [ ] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
 - [ ] change the ui

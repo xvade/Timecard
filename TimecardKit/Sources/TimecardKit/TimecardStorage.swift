@@ -28,14 +28,10 @@ public protocol TimecardStorage {
 /// exactly; the human-readable formatting lives in the CSV export instead.
 public final class FileTimecardStorage: TimecardStorage {
     private let url: URL
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
+    private let decoder = JSONDecoder()
 
     public init(url: URL) {
         self.url = url
-        self.encoder = JSONEncoder()
-        self.encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        self.decoder = JSONDecoder()
     }
 
     /// Convenience pointing at `timecard.json` in the app's Documents directory,
@@ -54,8 +50,7 @@ public final class FileTimecardStorage: TimecardStorage {
     }
 
     public func save(_ data: TimecardData) throws {
-        let raw = try encoder.encode(data)
-        try raw.write(to: url, options: .atomic)
+        try data.encodedJSON().write(to: url, options: .atomic)
     }
 
     /// Renames the file to `<name>-unreadable-<yyyyMMdd-HHmmss>.<ext>` beside

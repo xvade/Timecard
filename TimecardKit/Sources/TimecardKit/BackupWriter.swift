@@ -70,7 +70,6 @@ public final class JSONFileBackupWriter: BackupWriter {
     private let snapshotDirectory: URL?
     private let snapshotsToKeep: Int
     private let now: () -> Date
-    private let encoder: JSONEncoder
     private let dayFormatter: DateFormatter
 
     public init(
@@ -84,8 +83,6 @@ public final class JSONFileBackupWriter: BackupWriter {
         self.snapshotDirectory = snapshotDirectory
         self.snapshotsToKeep = max(1, snapshotsToKeep)
         self.now = now
-        encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         // Fixed-format local date, so the names sort chronologically.
         dayFormatter = DateFormatter()
         dayFormatter.calendar = Calendar(identifier: .gregorian)
@@ -112,7 +109,7 @@ public final class JSONFileBackupWriter: BackupWriter {
         // soon as there are any timers — the setup is worth backing up even
         // before the first run is recorded.
         guard !(data.timers.isEmpty && data.entries.isEmpty) else { return }
-        let encoded = try encoder.encode(data)
+        let encoded = try data.encodedJSON()
         try encoded.write(to: url, options: .atomic)
         if let snapshotDirectory {
             try writeDailySnapshot(encoded, in: snapshotDirectory)

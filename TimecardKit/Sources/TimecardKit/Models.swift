@@ -217,6 +217,17 @@ public struct TimecardData: Codable, Equatable {
         return backup
     }
 
+    /// The document as JSON, in the one form used everywhere it is written —
+    /// the data file, the backups and the JSON export — so any of them can be
+    /// read back by ``decodeBackup(from:)``. Pretty-printed with sorted keys, so
+    /// the files are readable and diff cleanly; dates keep their native numeric
+    /// form so they round-trip exactly.
+    public func encodedJSON() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+
     // Tolerant decoding: any absent field uses its default rather than failing.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

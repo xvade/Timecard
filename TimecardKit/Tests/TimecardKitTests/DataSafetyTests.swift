@@ -298,3 +298,29 @@ final class BackupDecodingTests: XCTestCase {
         XCTAssertThrowsError(try TimecardData.decodeBackup(from: Data("hello".utf8)))
     }
 }
+
+/// The JSON export is the complete state, and Restore reads it back.
+final class JSONExportTests: XCTestCase {
+    func testExportedJSONRestoresToTheSameState() throws {
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let store = TimecardStore(storage: InMemoryTimecardStorage(), now: { clock })
+        let focus = store.addTimer(name: "Work/Focus", color: TimerColor(red: 1, green: 0, blue: 0))
+        let lunch = store.addTimer(name: "Lunch")
+        store.startTimer(focus.id)
+        clock = clock.addingTimeInterval(3_600.5)
+        store.startTimer(lunch.id)          // records the Focus run; Lunch is now running
+
+        let exported = try store.exportJSON()
+        XCTAssertEqual(try TimecardData.decodeBackup(from: exported), store.data,
+                       "timers, colors, order, runs and the running timer all survive")
+    }
+
+    /// Stable output: the same state always exports to the same bytes.
+    func testExportIsDeterministic() throws {
+        let data = TimecardData(
+            timers: [TimerDefinition(name: "B"), TimerDefinition(name: "A")],
+            topLevelColors: ["B": .presets[1], "A": .presets[2]]
+        )
+        XCTAssertEqual(try data.encodedJSON(), try data.encodedJSON())
+    }
+}

@@ -66,7 +66,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   rename, recolor, delete, and re-folder timers (rename a folder to re-path
   everything inside it). To reorder a subfolder's own contents, open it on the
   home screen and tap Edit there.
-- **Export** — share all completed runs as a CSV via AirDrop, Messages, Mail,
+- **Export** — share all completed runs as a CSV, or the complete state (timers,
+  colors, order, runs, the running timer) as JSON, via AirDrop, Messages, Mail,
   "Save to Files", etc.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
   and a full JSON snapshot in the app's Documents folder, exposed to the Files
@@ -159,7 +160,15 @@ xcodebuild test -scheme Timecard \
 
 ## Export format
 
-Each completed run is one CSV row. Columns:
+The toolbar menu (top right) offers two exports.
+
+**Share JSON…** sends the complete state as one JSON document — every timer
+with its color and position, every completed run, and the timer that is running.
+It is the same document as the automatic `Timecard-Backup.json` (see below), so
+**Restore from Backup…** reads it back, and nothing is left out of it.
+
+**Share CSV…** sends the run history only, for a spreadsheet. Each completed run
+is one CSV row. Columns:
 
 | Column             | Example                       | Notes                                  |
 |--------------------|-------------------------------|----------------------------------------|

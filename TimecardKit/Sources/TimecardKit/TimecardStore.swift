@@ -592,6 +592,13 @@ public final class TimecardStore: ObservableObject {
         CSVExporter.makeCSV(from: data.entries)
     }
 
+    /// The complete state as JSON, ready to share: timers with their colors and
+    /// order, every run, and the running timer. The same document as the
+    /// automatic JSON backup, so "Restore from Backup…" reads it back.
+    public func exportJSON() throws -> Data {
+        try data.encodedJSON()
+    }
+
     // MARK: Backup
 
     /// Refreshes the automatic backup with the current full state, returning

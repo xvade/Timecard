@@ -34,7 +34,8 @@ struct ContentView: View {
 /// 2. A grid of user-defined timer buttons (empty to start with).
 /// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
 ///
-/// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
+/// The toolbar hosts **Edit** (manage timers) and a data menu (share a CSV or
+/// the full JSON, back up, restore).
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
     /// Foreground/background transitions, used to reset browsing to the root.
@@ -42,7 +43,7 @@ struct HomeView: View {
 
     /// Presents the timer-management sheet.
     @State private var isEditing = false
-    /// The staged CSV file to share, if any. Non-nil drives the share sheet.
+    /// The staged export file to share, if any. Non-nil drives the share sheet.
     @State private var exportDocument: ExportDocument?
     /// Drives the "backup saved" confirmation after a manual backup.
     @State private var didBackUp = false
@@ -116,11 +117,17 @@ struct HomeView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button(action: prepareExport) {
+                        Button { share(.csv) } label: {
                             Label("Share CSV…", systemImage: "square.and.arrow.up")
                         }
                         // Nothing to share until a run has completed.
                         .disabled(store.entries.isEmpty)
+
+                        Button { share(.json) } label: {
+                            Label("Share JSON…", systemImage: "curlybraces")
+                        }
+                        // Nothing to share from a completely empty app.
+                        .disabled(store.timers.isEmpty && store.entries.isEmpty)
 
                         Button(action: backUpNow) {
                             Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
@@ -379,13 +386,22 @@ struct HomeView: View {
         )
     }
 
-    /// Writes the current entries to a timestamped CSV in the temp directory and
+    /// The two things that can be shared: the run history as a spreadsheet, or
+    /// the complete state (the same document as the JSON backup).
+    private enum ExportFormat: String {
+        case csv, json
+    }
+
+    /// Writes the export to a timestamped file in the temp directory and
     /// triggers the system share sheet (AirDrop, Messages, Save to Files, …).
-    private func prepareExport() {
-        let filename = "Timecard-\(Self.fileTimestamp.string(from: Date())).csv"
+    private func share(_ format: ExportFormat) {
+        let filename = "Timecard-\(Self.fileTimestamp.string(from: Date())).\(format.rawValue)"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
         do {
-            try CSVExporter.write(entries: store.entries, to: url)
+            switch format {
+            case .csv: try CSVExporter.write(entries: store.entries, to: url)
+            case .json: try store.exportJSON().write(to: url, options: .atomic)
+            }
             exportDocument = ExportDocument(url: url)
         } catch {
             // The underlying data is untouched; just say the export didn't happen.
