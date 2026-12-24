@@ -49,7 +49,9 @@ timer to switch to it, and export your history as CSV to your laptop.
   the selected block is labeled with its full path (`Work/Email`, not `Email`),
   and you drag the start/end handles (with live time labels) to correct the run's
   times. A handle won't cross into an adjacent run — it clamps to that neighbor's
-  edge, as if the timer had been switched at that moment. Tap the block again for
+  edge, as if the timer had been switched at that moment — and won't make the
+  run shorter than a minute, unless the neighbors leave less room than that.
+  Tap the block again for
   a details popup to **delete** it or **change its timer** (by browsing the same
   folder UI as the home screen). The timeline still scrolls while you're editing
   (a handle drag suspends scrolling just for its duration); tap the dimmed area to
@@ -60,8 +62,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   discards the run.
 - **Add a run by tapping a gap** — tapping blank space between two runs creates a
   run filling that gap (assigned to the next run's timer, the running timer if
-  that comes next, or the previous run's when nothing follows) and drops you into
-  edit mode to adjust it. Tapping the open-ended past (before the first run) or
+  that comes next, or the previous run's when nothing follows or the next run's
+  timer has since been deleted) and drops you into edit mode to adjust it. Tapping the open-ended past (before the first run) or
   the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; **back** walks out one step at
@@ -115,12 +117,14 @@ timer to switch to it, and export your history as CSV to your laptop.
 
   Outside "pick one from each" folders, timers are still named by path: add
   `Work/Meetings/Standup` and the folders are made as needed, or retype a
-  timer's path to move it. **Add Folder** makes an empty folder. Each full path
+  timer's path to move it. A name being edited takes effect when you finish
+  (Return, or leaving the field), not letter by letter. **Add Folder** makes an
+  empty folder. Each full path
   is unique: adding or renaming a timer onto a path another timer already has
   (or renaming a folder so its contents would collide) is blocked with a
   message, though the same name in different folders (`Work/Standup`,
-  `Personal/Standup`) is fine. A new timer can't take a folder's path either
-  (no `Work` timer beside a `Work` folder). A path can't lead into a "pick one
+  `Personal/Standup`) is fine. A timer can't take a folder's path either,
+  whether added or renamed (no `Work` timer beside a `Work` folder). A path can't lead into a "pick one
   from each" folder: its lists and options are added on its own pages.
   Deleting a folder that has anything in it asks first.
 - **Mood and focus** — swipe right from Home for a page in two halves: **focus**
@@ -128,7 +132,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   to -5. Each tap records the rating and the time, focus to `Timecard-Focus.csv`
   and mood to `Timecard-Moods.csv`. A haptic and a 2-second highlight on the
   pressed button confirm it. The highlight vanishes at once if you swipe away
-  or leave the app, so the app never shows past ratings.
+  or leave the app, so the app never shows past ratings. A rating that couldn't
+  be written is reported in an alert.
 - **Meds** — swipe down on the header (the running timer and clock) on Home to
   pull down the med page; swipe up on it (or tap the handle at the bottom) to go
   back. Three buttons, **0 mg**, **40 mg** and **50 mg**, each record that dose
@@ -240,9 +245,10 @@ be unit-tested in isolation and reused later (e.g. by a widget or watch app).
 
 1. Open `Timecard.xcodeproj` in Xcode (26.x or newer).
 2. Select the **Timecard** scheme and an iOS 17+ simulator or your device.
-3. To run on a physical device, set your signing team under
-   *Signing & Capabilities* (the project uses automatic signing; no team is
-   committed).
+3. To run on a physical device, check the signing team under
+   *Signing & Capabilities*. The project uses automatic signing and has the
+   author's team set; anyone else building for a device picks their own there.
+   (The simulator needs no team.)
 4. Press **Run** (⌘R).
 
 > The app targets **iOS 17**.
@@ -362,22 +368,34 @@ so you can reach both backups — and the live `timecard.json` — without Xcode
   backups.
 
 Backups are refreshed after every change and on launch, and are never overwritten
-with an empty file. You can also force them from the toolbar menu (top right) →
+with an empty file. (One exception: when you delete the last run in the app, the
+CSV goes down to its header row too, so it doesn't keep a run you removed.) You can also force them from the toolbar menu (top right) →
 **Back Up Now** — handy before deleting the app or handing off the phone.
 
 **To restore** the full setup (e.g. on a fresh install): toolbar menu (top right)
 → **Restore from Backup…**, pick a `Timecard-Backup.json`, and confirm. Restore
 **replaces all current data** with the backup's, so it asks for explicit
-confirmation first (it shows how many timers/runs are being swapped) and can't be
-undone. You can restore from a backup stored anywhere the Files app can reach
+confirmation first (it shows how many timers/runs are being swapped). What it
+replaces is kept as `timecard-before-restore-<date>-<time>.json` in the same
+folder; restoring that file undoes the restore. You can restore from a backup stored anywhere the Files app can reach
 (On My iPhone, iCloud Drive, etc.), including the dated copies in `Backups`.
 A timer that was running when the backup was made carries on from when it
 started, however long ago, and the confirmation names it. A file with nothing in
 it, or one saved by a newer version of the app, is refused.
 
-Use Restore rather than copying a file over `timecard.json` by hand: the app
-only reads that file at launch, so a copy dropped in while the app is still in
-memory is overwritten by its next save.
+Use Restore rather than copying a file over `timecard.json` by hand. The app
+re-reads that file when it comes to the foreground, so a copy dropped in while
+the app is in the background is picked up, without the confirmation or the
+kept copy that Restore gives. If the app saves first (it does on every change,
+and every five minutes while a timer runs), the file it finds in the way is
+kept as `timecard-replaced-<date>-<time>.json` rather than lost.
+
+**If the data file is missing** but the automatic backup is not (the app has no
+timers and no runs, and `Timecard-Backup.json` or a dated copy holds some), Home
+says that a backup was found, what it holds and from when, and offers
+**Restore This Backup**. Nothing is restored unless you tap it. Because the
+first thing you add would otherwise overwrite that backup, the app first sets a
+copy of it aside as `Timecard-Backup-kept-<date>-<time>.json`.
 
 **If the data file can't be read**, the app says so instead of opening empty,
 and shows the underlying error. Nothing is saved while it is in that state, so

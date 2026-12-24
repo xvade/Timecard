@@ -5,8 +5,7 @@ extension MedLog {
     /// The app's med log. UI tests get a throwaway file so they never touch
     /// real data.
     static let shared: MedLog = UITestSupport.isRunning
-        ? MedLog(url: FileManager.default.temporaryDirectory
-            .appendingPathComponent("UITest-Meds-\(UUID().uuidString).csv"))
+        ? MedLog(url: UITestSupport.logURL("Meds"))
         : .documentsLog()
 }
 

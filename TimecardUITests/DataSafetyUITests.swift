@@ -64,6 +64,39 @@ final class DataSafetyUITests: XCTestCase {
         XCTAssertTrue(warning.exists, "still failing, so still reported")
     }
 
+    /// An app with no data at all, but an automatic backup beside it, says so
+    /// and offers to restore it.
+    func testAnEmptyAppWithABackupOffersToRestoreIt() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_SEED"] = "empty"
+        app.launchEnvironment["UITEST_BACKUP"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+
+        let restore = app.buttons["restore-found-backup"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5), "the backup is offered")
+        XCTAssertTrue(app.staticTexts["A backup was found"].exists)
+        add(screenshot(app, name: "found-backup"))
+
+        restore.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["folder-Work"].waitForExistence(timeout: 5),
+                      "the backup's timers are back")
+        XCTAssertFalse(restore.exists)
+    }
+
+    /// With no backup either, an empty app is just an empty app.
+    func testAnEmptyAppWithoutABackupOffersNothing() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_SEED"] = "empty"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.staticTexts["No timers yet"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["restore-found-backup"].exists)
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

@@ -25,6 +25,10 @@ public protocol BackupWriter {
 public final class CSVFileBackupWriter: BackupWriter {
     private let url: URL
     private let dateFormatter: ISO8601DateFormatter
+    /// The runs this writer last wrote, to skip rewriting an unchanged history
+    /// (most changes — a rename, a color, a reorder — don't touch the runs) and
+    /// to know that an emptied history was emptied here.
+    private var lastWritten: [TimeEntry]?
 
     public init(url: URL, dateFormatter: ISO8601DateFormatter = .timecardDefault) {
         self.url = url
@@ -40,9 +44,13 @@ public final class CSVFileBackupWriter: BackupWriter {
 
     public func backup(_ data: TimecardData) throws {
         // Never clobber a good backup with an empty file (e.g. before any run
-        // exists). The CSV only ever reflects real recorded history.
-        guard !data.entries.isEmpty else { return }
+        // exists, or after starting empty beside an older backup). The one
+        // exception: this writer wrote the history itself and has now seen its
+        // last run deleted, so the file is brought down to its header too.
+        if data.entries.isEmpty, (lastWritten ?? []).isEmpty { return }
+        if data.entries == lastWritten, FileManager.default.fileExists(atPath: url.path) { return }
         try CSVExporter.write(entries: data.entries, to: url, dateFormatter: dateFormatter)
+        lastWritten = data.entries
     }
 }
 
@@ -66,7 +74,8 @@ public final class JSONFileBackupWriter: BackupWriter {
     /// Dated copies are named `<prefix>yyyy-MM-dd.json`.
     public static let snapshotPrefix = "Timecard-"
 
-    private let url: URL
+    /// The mirror file.
+    public let url: URL
     private let snapshotDirectory: URL?
     private let snapshotsToKeep: Int
     private let now: () -> Date
@@ -127,6 +136,51 @@ public final class JSONFileBackupWriter: BackupWriter {
         if isNewDay {
             try pruneSnapshots(in: directory)
         }
+    }
+
+    /// The newest backup this writer's files hold that has something in it: the
+    /// mirror, or failing that the most recent dated copy. Used to offer a
+    /// restore when the app finds itself with no data at all.
+    public func newestBackup() -> (data: TimecardData, savedAt: Date?)? {
+        var candidates = [url]
+        if let snapshotDirectory,
+           let names = try? FileManager.default.contentsOfDirectory(atPath: snapshotDirectory.path) {
+            candidates += names.filter(isSnapshotName).sorted(by: >)
+                .map { snapshotDirectory.appendingPathComponent($0) }
+        }
+        for candidate in candidates {
+            guard let raw = try? Data(contentsOf: candidate),
+                  let backup = try? TimecardData.decodeBackup(from: raw) else { continue }
+            let attributes = try? FileManager.default.attributesOfItem(atPath: candidate.path)
+            return (backup, attributes?[.modificationDate] as? Date)
+        }
+        return nil
+    }
+
+    /// Copies the mirror, if it holds anything, to
+    /// `<name>-kept-<yyyyMMdd-HHmmss>.json` beside it, dated by when the mirror
+    /// was last written; returns the copy, or `nil` when there was nothing to
+    /// keep. For an app that starts with no data while its backup has some: the
+    /// first thing added would otherwise overwrite the mirror (and today's
+    /// dated copy) with a nearly empty state. One copy per state of the mirror:
+    /// calling this again for the same mirror does nothing more.
+    @discardableResult
+    public func keepCopyOfMirror() throws -> URL? {
+        let files = FileManager.default
+        guard let raw = try? Data(contentsOf: url),
+              (try? TimecardData.decodeBackup(from: raw)) != nil else { return nil }
+        let modified = (try? files.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date ?? now()
+        let stamp = DateFormatter()
+        stamp.calendar = Calendar(identifier: .gregorian)
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = dayFormatter.timeZone
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let name = url.deletingPathExtension().lastPathComponent + "-kept-" + stamp.string(from: modified)
+        let copy = url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
+        if !files.fileExists(atPath: copy.path) {
+            try raw.write(to: copy, options: .atomic)
+        }
+        return copy
     }
 
     private func snapshotName(for date: Date) -> String {

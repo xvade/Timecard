@@ -32,12 +32,32 @@ enum UITestSupport {
         return storage
     }
 
+    /// Where a log file (moods, focus, meds) lives under UI test: a throwaway
+    /// file, or with `UITEST_LOGS=unwritable` a path in a folder that doesn't
+    /// exist, so that every write fails.
+    static func logURL(_ name: String) -> URL {
+        var directory = FileManager.default.temporaryDirectory
+        if ProcessInfo.processInfo.environment["UITEST_LOGS"] == "unwritable" {
+            directory.appendPathComponent("UITest-missing-\(UUID().uuidString)", isDirectory: true)
+        }
+        return directory.appendingPathComponent("UITest-\(name)-\(UUID().uuidString).csv")
+    }
+
+    /// Stands in for the automatic backup under UI test: none, unless
+    /// `UITEST_BACKUP=1`, which gives one holding the default seed (to reach the
+    /// "a backup was found" offer together with `UITEST_SEED=empty`).
+    static func launchBackup() -> (data: TimecardData, savedAt: Date?)? {
+        guard ProcessInfo.processInfo.environment["UITEST_BACKUP"] == "1" else { return nil }
+        return (seed(), Date().addingTimeInterval(-3600))
+    }
+
     /// The data the app starts with under UI test. `UITEST_SEED` picks a variant;
     /// unset (or unknown) gives the default ``seed(now:)``.
     static func launchSeed() -> TimecardData {
         switch ProcessInfo.processInfo.environment["UITEST_SEED"] {
         case "crowdedRoot": return crowdedRootSeed()
         case "andTree": return andTreeSeed()
+        case "empty": return TimecardData()
         default: return seed()
         }
     }

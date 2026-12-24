@@ -194,6 +194,20 @@ public enum HistoryLayout {
         return result.sorted { $0.start < $1.start }
     }
 
+    /// The runs among `entries` that overlap `window`. History only draws the
+    /// few days around the viewport, and does so again on every frame of a
+    /// pinch; picking those runs out first means the costly part of placing a
+    /// run (calendar arithmetic, sorting) is done for a handful instead of for
+    /// the whole history.
+    ///
+    /// One comparison pass over every run, on purpose: it assumes neither that
+    /// the runs are in order nor that they don't overlap, so a run that should
+    /// not exist (one spanning months, across others) is still shown and can be
+    /// found and fixed.
+    public static func entries(_ entries: [TimeEntry], overlapping window: Range<Date>) -> [TimeEntry] {
+        entries.filter { $0.stoppedAt > window.lowerBound && $0.startedAt < window.upperBound }
+    }
+
     /// Local midnights strictly between `start` and `end` (both exclusive) — the
     /// day boundaries that fall *inside* a run. A run wholly within one day yields
     /// `[]`; a run ending exactly at midnight does not include that midnight.

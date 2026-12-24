@@ -32,6 +32,23 @@ final class MedUITests: XCTestCase {
         XCTAssertTrue(app.buttons["med-40"].waitForExistence(timeout: 3), "swiping down on the header shows the med page")
     }
 
+    /// A dose that can't be written is said so, and no entry is shown for it.
+    func testADoseThatCannotBeSavedIsReported() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_LOGS"] = "unwritable"
+        app.launch()
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10), "Home should be showing")
+        openMeds(app)
+
+        app.buttons["med-40"].tap()
+        let alert = app.alerts["Couldn't Save"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(element(app, "med-none").exists, "nothing was recorded")
+    }
+
     func testSwipeDownOnHeaderOpensAndSwipeUpReturns() throws {
         let app = launchOnHome()
         openMeds(app)

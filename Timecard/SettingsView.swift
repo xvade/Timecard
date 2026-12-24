@@ -38,6 +38,15 @@ struct SettingsView: View {
                     }
                 }
 
+                if let problem = tracker.lastWriteError {
+                    Section {
+                        Label("The latest location couldn't be saved. \(problem)", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("location-write-error")
+                    }
+                }
+
                 if let sample = tracker.lastSample {
                     Section("Last Recorded") {
                         LabeledContent("Time", value: sample.time.formatted(date: .abbreviated, time: .standard))

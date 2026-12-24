@@ -41,6 +41,15 @@ public struct TimelineGeometry: Equatable {
         return date.timeIntervalSince(origin) / 3600
     }
 
+    /// How many hours were added above what used to be the top of the timeline
+    /// (`previousOrigin`): what the scroll offset has to move by for the view to
+    /// stay where it was. Zero when nothing was added at the top — in particular
+    /// when the timeline only grew at the bottom, as it does at midnight.
+    public func hoursAddedAbove(_ previousOrigin: Date?) -> Double {
+        guard let previousOrigin else { return 0 }
+        return max(0, hours(at: previousOrigin))
+    }
+
     /// The instant at `hours` from the top.
     public func date(atHours hours: Double) -> Date? {
         origin?.addingTimeInterval(hours * 3600)

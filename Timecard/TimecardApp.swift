@@ -46,7 +46,7 @@ struct TimecardApp: App {
                     if store.loadError != nil { refreshFromDisk() }
                 }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { previous, phase in
             if phase == .active {
                 // Returning to the foreground: read the data if it couldn't be
                 // read earlier, and pick up anything an App Intent may have
@@ -55,10 +55,16 @@ struct TimecardApp: App {
                 // Keep the "time since last mood" Lock Screen banner up; iOS
                 // only lets the app (re)start it while in the foreground.
                 MoodActivityController.refresh()
-            } else {
+            } else if previous == .active {
                 // Leaving the foreground (backgrounded or about to be
                 // suspended/terminated): flush the latest state to disk. (A
                 // store that never loaded saves nothing.)
+                //
+                // Only on the way out. On the way back in, the app passes
+                // through `.inactive` before `.active`; saving there would
+                // write this process's older state over anything put on disk
+                // while it was in the background, just before the reload above
+                // could pick it up.
                 store.autosave()
             }
         }

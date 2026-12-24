@@ -173,4 +173,35 @@ final class FolderStoreTests: XCTestCase {
     private func timer(_ id: UUID) -> TimerDefinition? {
         store.timers.first { $0.id == id }
     }
+
+    // MARK: A timer can't be renamed onto a folder's path
+
+    func testRenamingATimerOntoItsFoldersPathIsRefused() {
+        let storage = InMemoryTimecardStorage()
+        let store = TimecardStore(storage: storage)
+        store.addTimer(name: "Work/Focus")
+        let email = store.addTimer(name: "Work/Email")
+        let saves = storage.saveCount
+
+        // What backspacing `Work/Email` down to `Work/` and pressing Return asks for.
+        XCTAssertFalse(store.canRenameTimer(email.id, to: "Work/"))
+        XCTAssertFalse(store.renameTimer(email.id, to: "Work/"))
+        XCTAssertEqual(store.timers.map(\.name), ["Work/Focus", "Work/Email"])
+        XCTAssertEqual(storage.saveCount, saves, "a refused rename saves nothing")
+
+        // Onto a sibling folder's path, too.
+        store.addTimer(name: "Work/Meetings/Standup")
+        XCTAssertFalse(store.renameTimer(email.id, to: "Work/Meetings"))
+        XCTAssertTrue(store.canRenameTimer(email.id, to: "Work/Meetings/Email"))
+        XCTAssertTrue(store.canRenameTimer(email.id, to: "Work/Email"), "the name it has")
+    }
+
+    func testAFoldersOnlyTimerCanTakeTheFoldersName() {
+        let store = TimecardStore(storage: InMemoryTimecardStorage())
+        let solo = store.addTimer(name: "Reading/Books")
+        XCTAssertTrue(store.canRenameTimer(solo.id, to: "Reading"))
+        XCTAssertTrue(store.renameTimer(solo.id, to: "Reading"), "the folder goes away with the move")
+        XCTAssertEqual(store.timers.map(\.name), ["Reading"])
+        XCTAssertFalse(store.folderExists(atPath: "Reading"))
+    }
 }

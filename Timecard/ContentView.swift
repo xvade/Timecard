@@ -56,6 +56,45 @@ struct ContentView: View {
     }
 }
 
+/// Shown on an empty Home when the automatic backup holds data: what it holds,
+/// and a button to bring it back.
+private struct FoundBackupCard: View {
+    let backup: TimecardData
+    let savedAt: Date?
+    let onRestore: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("A backup was found")
+                .font(.headline)
+            Text(summary)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Restore This Backup", action: onRestore)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("restore-found-backup")
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .padding(.horizontal)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("found-backup")
+    }
+
+    private var summary: String {
+        var text = "Timecard has no data, but its automatic backup"
+        if let savedAt {
+            text += " from \(savedAt.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return text + " holds \(backup.timers.count) timer(s) and \(backup.entries.count) run(s)."
+    }
+}
+
 /// The home screen (the middle page).
 ///
 /// Layout, top to bottom:
@@ -112,6 +151,8 @@ struct HomeView: View {
     @State private var isImportingBackup = false
     /// A failed manual backup or export to tell the user about.
     @State private var failure: Failure?
+    /// The newest automatic backup, looked up when the app has no data at all.
+    @State private var foundBackup: (data: TimecardData, savedAt: Date?)?
 
     /// Periodic safety-net save. Fires every five minutes; we only write when a
     /// timer is actually running. Writing a small JSON file that rarely is
@@ -260,6 +301,13 @@ struct HomeView: View {
             .onChange(of: searchText) { _, _ in
                 searchPage = 0
             }
+            .task {
+                // An app with no data but a backup beside it: the data file has
+                // gone missing. Looked up once, and only then.
+                if store.tree.isEmpty, store.entries.isEmpty {
+                    foundBackup = AppStore.newestBackup()
+                }
+            }
             // The tree can change under the grid (the editor, a restore, a
             // reload): don't stay somewhere that no longer exists.
             .onChange(of: store.tree) { _, _ in
@@ -394,10 +442,20 @@ struct HomeView: View {
             }
         } placeholder: {
             if store.tree.isEmpty {
-                emptyMessage(
-                    symbol: "timer", title: "No timers yet",
-                    detail: "Tap **Edit** to add your first timer."
-                )
+                VStack(spacing: 20) {
+                    emptyMessage(
+                        symbol: "timer", title: "No timers yet",
+                        detail: "Tap **Edit** to add your first timer."
+                    )
+                    // Nothing at all here, but the automatic backup has
+                    // something: the data file has gone missing. Say so.
+                    if store.entries.isEmpty, !store.isRunning, let backup = foundBackup {
+                        FoundBackupCard(backup: backup.data, savedAt: backup.savedAt) {
+                            store.restore(backup.data)
+                            foundBackup = nil
+                        }
+                    }
+                }
             } else if isSearching {
                 emptyMessage(
                     symbol: "magnifyingglass", title: "No matches",

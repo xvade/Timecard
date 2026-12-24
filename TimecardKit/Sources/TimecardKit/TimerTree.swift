@@ -471,6 +471,39 @@ public struct TimerTree: Codable, Equatable {
         }
     }
 
+    /// Gives every node a label no sibling of the same sort (leaf or group)
+    /// already has, by adding " (2)", " (3)", … to the later ones. Returns
+    /// whether anything changed.
+    ///
+    /// Editing never produces such duplicates, but a file can hold them (two
+    /// timers saved on one path by an old build, a merged or hand-edited
+    /// backup). Two timers with one name can't be told apart on screen or in
+    /// the CSV; renaming keeps both, with their ids and history.
+    @discardableResult
+    public mutating func makeSiblingLabelsUnique() -> Bool {
+        func fix(_ nodes: inout [TimerNode]) -> Bool {
+            var changed = false
+            var taken: [Bool: Set<String>] = [true: [], false: []]
+            for index in nodes.indices {
+                let isGroup = nodes[index].isGroup
+                let label = nodes[index].label
+                if taken[isGroup]!.contains(label) {
+                    var number = 2
+                    while taken[isGroup]!.contains("\(label) (\(number))")
+                            || nodes.contains(where: { $0.isGroup == isGroup && $0.label == "\(label) (\(number))" }) {
+                        number += 1
+                    }
+                    nodes[index].label = "\(label) (\(number))"
+                    changed = true
+                }
+                taken[isGroup]!.insert(nodes[index].label)
+                if fix(&nodes[index].children) { changed = true }
+            }
+            return changed
+        }
+        return fix(&roots)
+    }
+
     // MARK: Turning a folder of folders into an "and" node
 
     /// Whether ``convertToAnd(_:firstChoiceLabel:secondChoiceLabel:)`` can turn

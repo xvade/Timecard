@@ -27,18 +27,37 @@ enum AppStore {
         shared.loadError == nil || shared.reload() ? shared : nil
     }
 
+    /// The automatic JSON backup (the mirror and its dated copies).
+    private static let jsonBackup = JSONFileBackupWriter.documentsBackup()
+
+    /// The newest automatic backup with something in it, for offering a restore
+    /// when the app has no data at all (its data file is gone but the backups
+    /// beside it are not). `nil` when there is none.
+    static func newestBackup() -> (data: TimecardData, savedAt: Date?)? {
+        if UITestSupport.isRunning { return UITestSupport.launchBackup() }
+        return jsonBackup.newestBackup()
+    }
+
     private static func make() -> TimecardStore {
         // UI tests launch with deterministic, in-memory data (no disk, no
         // backups) so gesture tests like history pinch-zoom stay reproducible.
         if UITestSupport.isRunning {
             return TimecardStore(storage: UITestSupport.launchStorage())
         }
-        return TimecardStore(
+        let store = TimecardStore(
             storage: FileTimecardStorage.documentsStore(),
             backupWriter: CompositeBackupWriter([
                 CSVFileBackupWriter.documentsBackup(),
-                JSONFileBackupWriter.documentsBackup(),
+                jsonBackup,
             ])
         )
+        // Starting with nothing while the backup holds something means the data
+        // file went missing. The first change made now (a Shortcut starting a
+        // timer, say) would overwrite that backup, so set a copy of it aside
+        // first. Home offers to restore it (see ``newestBackup()``).
+        if store.loadError == nil, store.timers.isEmpty, store.entries.isEmpty, !store.isRunning {
+            _ = try? jsonBackup.keepCopyOfMirror()
+        }
+        return store
     }
 }

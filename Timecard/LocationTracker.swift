@@ -41,6 +41,9 @@ final class LocationTracker: NSObject, ObservableObject {
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
     /// The most recent sample written this session, for display in Settings.
     @Published private(set) var lastSample: LocationSample?
+    /// Why the most recent location couldn't be written to the log, or `nil`
+    /// once one has been written again. Shown in Settings; tracking carries on.
+    @Published private(set) var lastWriteError: String?
     let log = LocationLog.documentsLog()
     private let manager = CLLocationManager()
     private var sampler: LocationSampler
@@ -105,8 +108,10 @@ final class LocationTracker: NSObject, ObservableObject {
         do {
             try log.append(sample)
             lastSample = sample
+            lastWriteError = nil
         } catch {
-            // Best-effort, like the backups: a failed write must not stop tracking.
+            // A failed write must not stop tracking, but it is not kept quiet.
+            lastWriteError = error.localizedDescription
         }
     }
 }
