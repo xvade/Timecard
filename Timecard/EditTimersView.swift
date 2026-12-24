@@ -239,7 +239,9 @@ private struct EditNodePage: View {
             .accessibilityIdentifier("edit-node-kind")
 
             if let key = labels.first {
-                ColorPicker(selection: topLevelColorBinding(key), supportsOpacity: false) {
+                StoredColorPicker(color: store.topLevelColor(key)) {
+                    store.setTopLevelColor(key, to: $0)
+                } label: {
                     Label("\(key) color", systemImage: "paintpalette.fill")
                 }
                 .accessibilityIdentifier("edit-group-color-\(key)")
@@ -464,13 +466,40 @@ private struct EditNodePage: View {
             newGroupName = ""
         }
     }
+}
 
-    /// Two-way bridge from a top-level group's stored color to a `ColorPicker`.
-    private func topLevelColorBinding(_ key: String) -> Binding<Color> {
-        Binding(
-            get: { Color(store.topLevelColor(key)) },
-            set: { store.setTopLevelColor(key, to: TimerColor($0)) }
+/// A color well for a color kept in the store. Dragging around the system
+/// picker reports a new color many times a second, and each change to the
+/// store saves the whole document; so the color being picked is held here and
+/// handed over once the picking pauses (or the well goes away).
+private struct StoredColorPicker<Label: View>: View {
+    /// The color as stored.
+    let color: TimerColor
+    let onChange: (TimerColor) -> Void
+    @ViewBuilder var label: () -> Label
+
+    /// The color being picked, not yet handed over.
+    @State private var picked: Color?
+
+    var body: some View {
+        ColorPicker(
+            selection: Binding(get: { picked ?? Color(color) }, set: { picked = $0 }),
+            supportsOpacity: false,
+            label: label
         )
+        .task(id: picked) {
+            guard picked != nil else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            handOver()
+        }
+        .onDisappear(perform: handOver)
+    }
+
+    private func handOver() {
+        guard let value = picked else { return }
+        picked = nil
+        onChange(TimerColor(value))
     }
 }
 
@@ -483,12 +512,8 @@ private struct GroupColorControl: View {
 
     var body: some View {
         if let onRecolor {
-            ColorPicker(
-                "Color",
-                selection: Binding(get: { Color(color) }, set: { onRecolor(TimerColor($0)) }),
-                supportsOpacity: false
-            )
-            .labelsHidden()
+            StoredColorPicker(color: color, onChange: onRecolor) { Text("Color") }
+                .labelsHidden()
         } else {
             Circle()
                 .fill(Color(color))
@@ -520,19 +545,21 @@ private struct FolderEditLabel: View {
     }
 }
 
-/// The name field of the folder a page is about. Like ``TimerEditRow``, the
-/// text being typed is local, each change is offered to the store, and a name
-/// the store won't take (blank, containing "/", or a sibling folder's) is
-/// reverted when the field is left.
+/// The name field of the folder a page is about (also used for an option's
+/// name). The text being typed is local to the field: nothing is renamed, or
+/// saved, until the edit is finished — Return, leaving the field, or the row
+/// going away. A name the store won't take (blank, containing "/", or a
+/// sibling's) is said so while typing and dropped when the edit finishes.
 private struct NodeNameField: View {
     let label: String
-    let onRename: (String) -> Void
+    /// Renames; returns whether the name was taken.
+    let onRename: (String) -> Bool
     let isUsable: (String) -> Bool
 
     @State private var text: String
     @FocusState private var isFocused: Bool
 
-    init(label: String, onRename: @escaping (String) -> Void, isUsable: @escaping (String) -> Bool) {
+    init(label: String, onRename: @escaping (String) -> Bool, isUsable: @escaping (String) -> Bool) {
         self.label = label
         self.onRename = onRename
         self.isUsable = isUsable
@@ -544,9 +571,7 @@ private struct NodeNameField: View {
             TextField("Name", text: $text)
                 .autocorrectionDisabled()
                 .focused($isFocused)
-                .onChange(of: text) { _, newValue in
-                    onRename(newValue)
-                }
+                .onSubmit(commit)
             if !isUsable(text) {
                 Text(text.contains("/") ? "A name here can't contain “/”." : "That name can't be used here.")
                     .font(.caption)
@@ -554,12 +579,18 @@ private struct NodeNameField: View {
             }
         }
         .onChange(of: isFocused) { _, focused in
-            if !focused, !isUsable(text) { text = label }
+            if !focused { commit() }
         }
+        .onDisappear(perform: commit)
         // Renamed from elsewhere (the Home screen's long press).
         .onChange(of: label) { _, newLabel in
             if !isFocused { text = newLabel }
         }
+    }
+
+    private func commit() {
+        guard text != label else { return }
+        if !isUsable(text) || !onRename(text) { text = label }
     }
 }
 
@@ -568,7 +599,7 @@ private struct NodeNameField: View {
 private struct OptionEditRow: View {
     let node: TimerNode
     let color: TimerColor
-    let onRename: (String) -> Void
+    let onRename: (String) -> Bool
     let isUsable: (String) -> Bool
 
     var body: some View {
@@ -580,18 +611,20 @@ private struct OptionEditRow: View {
     }
 }
 
-/// One timer row: a color element plus the name field. The in-progress name is
-/// held in local state so the field can be cleared and retyped freely; each
-/// change is pushed to the store, which ignores blank names (so a button never
-/// ends up with an empty label) and names another timer already has. While the
-/// typed name is taken the row says so, and leaving the field reverts it to the
-/// timer's actual name. The color is editable only for a root timer
+/// One timer row: a color element plus the name field, which holds the timer's
+/// full path. The name being typed is local to the row: the timer is renamed
+/// (and so moved between folders, and saved) only when the edit is finished —
+/// Return, leaving the field, or the row going away — never on the way there,
+/// so backspacing through `Work/Email` doesn't make a `Work` timer in passing.
+/// While the typed name can't be used the row says why, and finishing the edit
+/// then puts the timer's actual name back; so does a blank name. The color is editable only for a root timer
 /// (a top-level group); a foldered timer inherits its folder's color, shown as a
 /// read-only swatch.
 private struct TimerEditRow: View {
     let timer: TimerDefinition
     let color: TimerColor
-    let onRename: (String) -> Void
+    /// Renames; returns whether the timer now has that name.
+    let onRename: (String) -> Bool
     /// Why a name can't be used (it belongs to another timer, or it leads into
     /// a "pick one from each" folder), or nil if it can.
     let problem: (String) -> String?
@@ -603,7 +636,7 @@ private struct TimerEditRow: View {
     init(
         timer: TimerDefinition,
         color: TimerColor,
-        onRename: @escaping (String) -> Void,
+        onRename: @escaping (String) -> Bool,
         problem: @escaping (String) -> String?,
         onRecolor: ((TimerColor) -> Void)?
     ) {
@@ -622,9 +655,7 @@ private struct TimerEditRow: View {
                 TextField("Folder/Name", text: $name)
                     .autocorrectionDisabled()
                     .focused($isFocused)
-                    .onChange(of: name) { _, newValue in
-                        onRename(newValue)
-                    }
+                    .onSubmit(commit)
                 if let problem = problem(name) {
                     Text(problem)
                         .font(.caption)
@@ -632,11 +663,25 @@ private struct TimerEditRow: View {
                 }
             }
         }
-        // Don't leave the field showing a name the store refused.
         .onChange(of: isFocused) { _, focused in
-            if !focused, problem(name) != nil { name = timer.name }
+            if !focused { commit() }
+        }
+        .onDisappear(perform: commit)
+        // Renamed from elsewhere (its folder was renamed).
+        .onChange(of: timer.name) { _, newName in
+            if !isFocused { name = newName }
         }
         .accessibilityIdentifier("edit-timer-\(timer.displayName)")
+    }
+
+    /// Finishes the edit: renames the timer, or, if the name can't be used,
+    /// goes back to showing the name it has.
+    private func commit() {
+        guard TimerPath(name).rawValue != timer.name else {
+            name = timer.name
+            return
+        }
+        if problem(name) != nil || !onRename(name) { name = timer.name }
     }
 }
 

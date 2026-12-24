@@ -117,4 +117,29 @@ final class TimerColorStoreTests: XCTestCase {
         store.addTimer(name: "Work")
         XCTAssertTrue(store.timers(matching: "zzz").isEmpty)
     }
+
+    func testANewGroupTakesAColorNoCurrentGroupHas() {
+        let store = TimecardStore(storage: InMemoryTimecardStorage())
+        let a = store.addTimer(name: "A"), b = store.addTimer(name: "B")
+        store.addTimer(name: "C")
+        // Renames leave the old names' colors remembered (for old runs in
+        // History); they must not use up the palette or cause a repeat.
+        for name in ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11", "B12"] {
+            XCTAssertTrue(store.renameTimer(b.id, to: "Folder/" + name))
+        }
+        let d = store.addTimer(name: "D")
+        let inUse = ["A", "Folder", "C"].map { store.topLevelColor($0) }
+        XCTAssertFalse(inUse.contains(store.color(for: d)), "D is told apart from every group on screen")
+        XCTAssertEqual(Set(inUse + [store.color(for: d)]).count, 4)
+        XCTAssertEqual(store.color(for: a), TimerColor.presets[0])
+    }
+
+    func testRenamingATimerToTheNameItHasSavesNothing() {
+        let storage = InMemoryTimecardStorage()
+        let store = TimecardStore(storage: storage)
+        let timer = store.addTimer(name: "Work/Email")
+        let saves = storage.saveCount
+        XCTAssertTrue(store.renameTimer(timer.id, to: " Work / Email "))
+        XCTAssertEqual(storage.saveCount, saves)
+    }
 }

@@ -53,7 +53,17 @@ final class EditTimersUITests: XCTestCase {
         // …and the folder's timers are listed (their color inherited, read-only).
         XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Email"].exists,
                       "the folder's timers are shown")
+        // A SwiftUI color well is a button to XCUITest; a row's is labelled "Color".
+        let rowColorWells = app.buttons.matching(NSPredicate(format: "label == %@", "Color"))
+        XCTAssertEqual(rowColorWells.count, 0, "the rows themselves have no color control")
         add(screenshot(app, name: "edit-inside-folder"))
+
+        // At the top level it is the other way round: a color well on each row.
+        app.buttons["Done"].tap()
+        app.buttons["nav-home"].tap()
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Quick"].waitForExistence(timeout: 3))
+        XCTAssertEqual(rowColorWells.count, 4, "Work, Personal, Quick and Overnight each have one")
     }
 
     /// The data menu offers both exports: the folder of CSVs and the full JSON.
@@ -170,6 +180,48 @@ final class EditTimersUITests: XCTestCase {
         add(screenshot(app, name: "home-root-after-adds"))
         XCTAssertFalse(app.descendants(matching: .any)["timer-Work"].exists,
                        "adding inside Work must not create a root \"Work\" timer")
+    }
+
+    /// A timer is renamed when the edit is finished, not on every keystroke:
+    /// backspacing `Work/Email` down to `Work/` must not turn it into a `Work`
+    /// timer and whisk the row away mid-edit.
+    func testRenamingATimerHappensWhenTheEditIsFinished() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let work = app.descendants(matching: .any)["folder-Work"]
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.buttons["Edit"].tap()
+
+        // The row's identifier follows the timer's actual name, so it also
+        // shows that nothing has been renamed yet.
+        let field = app.textFields["edit-timer-Email"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, "Work/Email")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Email".count))
+        XCTAssertEqual(field.value as? String, "Work/",
+                       "half-way through the edit the timer is still Work/Email, in this folder")
+        add(screenshot(app, name: "edit-rename-midway"))
+
+        field.typeText("Mail\n")
+        let again = app.textFields["edit-timer-Mail"]
+        XCTAssertTrue(again.waitForExistence(timeout: 3), "Return finishes the edit and renames the timer")
+        XCTAssertFalse(field.exists)
+
+        // A name another timer has is refused: the row says so, and goes back.
+        again.tap()
+        again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Mail".count) + "Focus")
+        XCTAssertTrue(app.staticTexts["Another timer already has this name."].waitForExistence(timeout: 3))
+        again.typeText("\n")
+        XCTAssertTrue(again.waitForExistence(timeout: 3))
+        XCTAssertEqual(again.value as? String, "Work/Mail", "the refused name is dropped")
+
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["timer-Mail"].waitForExistence(timeout: 3))
     }
 
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {

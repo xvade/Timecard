@@ -334,7 +334,7 @@ public final class TimecardStore: ObservableObject {
         if let color {
             data.topLevelColors[timer.topLevelKey] = color
         } else if data.topLevelColors[timer.topLevelKey] == nil {
-            data.topLevelColors[timer.topLevelKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+            data.topLevelColors[timer.topLevelKey] = nextGroupColor()
         }
         persist()
         return timer
@@ -439,12 +439,23 @@ public final class TimecardStore: ObservableObject {
         persist()
     }
 
+    /// A palette color for a new top-level group: the first one no *current*
+    /// group has, so new groups stay distinct; once every palette color is in
+    /// use, the palette is gone round again. (Colors are also remembered for
+    /// names no longer in use, so that old runs in History keep their color;
+    /// those don't count here.)
+    private func nextGroupColor() -> TimerColor {
+        let inUse = data.tree.roots.compactMap { data.topLevelColors[$0.label] }
+        let taken = Set(inUse)
+        return TimerColor.presets.first { !taken.contains($0) } ?? TimerColor.preset(forIndex: inUse.count)
+    }
+
     /// Assigns a distinct palette color to any current top-level group that has
     /// none yet (e.g. a rename just created a new group). Does not persist.
     private func ensureGroupColors() {
         let keys = data.tree.roots.map(\.label) + data.timers.map(\.topLevelKey)
         for key in keys where data.topLevelColors[key] == nil {
-            data.topLevelColors[key] = TimerColor.preset(forIndex: data.topLevelColors.count)
+            data.topLevelColors[key] = nextGroupColor()
         }
     }
 
@@ -484,6 +495,8 @@ public final class TimecardStore: ObservableObject {
               let old = data.timers.first(where: { $0.id == id }),
               let lineage = data.tree.lineage(of: id), lineage.last?.kind == .leaf else { return false }
         let labels = path.components
+        // Already its name: nothing to change or save.
+        guard old.name != path.rawValue else { return true }
         let oldKey = old.topLevelKey
         let wasRootOwned = old.path.components.count == 1
 
@@ -506,7 +519,7 @@ public final class TimecardStore: ObservableObject {
             if wasRootOwned, let owned = data.topLevelColors[oldKey] {
                 data.topLevelColors[newKey] = owned
             } else {
-                data.topLevelColors[newKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+                data.topLevelColors[newKey] = nextGroupColor()
             }
         }
         commitTree(tree)
