@@ -70,11 +70,18 @@ timer to switch to it, and export your history as CSV to your laptop.
   "Save to Files", etc.
 - **Automatic backup & restore** — every change is auto-saved to a CSV (history)
   and a full JSON snapshot in the app's Documents folder, exposed to the Files
-  app and Finder. A **Restore from Backup…** action reloads a snapshot (with a
+  app and Finder, plus a dated copy of the snapshot per day for the last 30
+  days. A **Restore from Backup…** action reloads a snapshot (with a
   confirmation, since it replaces all data). See below.
 - **Durable** — state is saved on every change, when the app backgrounds, and on
   a 5-minute safety-net timer while running. An in-progress timer resumes
   automatically if the app is relaunched.
+- **Never saves over data it couldn't read** — if the data file can't be read at
+  launch (the phone hasn't been unlocked since it restarted, the file is
+  damaged, or it comes from a newer version), the app shows that instead of
+  opening empty, saves nothing, and retries by itself when it becomes active or
+  the phone is unlocked. A save or backup that fails is shown on the Home screen
+  with a Retry.
 - **Light & dark mode** — follows the system appearance automatically (the UI is
   built entirely from semantic system colors).
 
@@ -91,6 +98,9 @@ Timecard/
 │   ├── TimerButton.swift      #   One tappable timer in the grid
 │   ├── StopButton.swift       #   Fixed "Stop current timer" control
 │   ├── EditTimersView.swift   #   Folder-scoped add / reorder / rename sheet
+│   ├── AdaptiveGrid.swift     #   Eager equal-column grid for the timer buttons
+│   ├── RestoreFromBackup.swift#   Pick → confirm → replace-all restore flow
+│   ├── LoadFailureView.swift  #   Shown while the data file can't be read
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
 │   ├── ColorExtensions.swift  #   SwiftUI Color <-> TimerColor bridge
 │   ├── PreviewSupport.swift   #   Sample data for Xcode previews
@@ -104,7 +114,7 @@ Timecard/
     │   ├── TimecardStore.swift#   Business rules + persistence orchestration
     │   ├── TimecardStorage.swift  # File + in-memory persistence backends
     │   ├── CSVExporter.swift  #   CSV generation (RFC 4180 escaping)
-    │   ├── BackupWriter.swift #   Auto-backup: CSV history + full JSON snapshot
+    │   ├── BackupWriter.swift #   Auto-backup: CSV history + JSON snapshot + dated daily copies
     │   └── DurationFormatter.swift# HH:MM:SS formatting
     └── Tests/TimecardKitTests/#   Unit tests for all of the above
 ```
@@ -126,8 +136,8 @@ be unit-tested in isolation and reused later (e.g. by a widget or watch app).
 ## Running the tests
 
 **Unit tests** (`TimecardKit`) cover the timer rules, CSV formatting/escaping,
-duration formatting, folder paths, the history layout, and the persistence
-round-trip.
+duration formatting, folder paths, the history layout, the on-disk persistence
+round-trip, and what happens when a load, a save or a backup fails.
 
 - **Command line (fastest):**
   ```sh
@@ -138,7 +148,9 @@ round-trip.
 **UI tests** (`TimecardUITests`) drive real gestures the simulator CLI can't —
 notably history pinch-to-zoom — and assert behavior by measuring on-screen
 element positions (e.g. that zoom stays centered on the pinched block). They
-launch the app with `UITEST=1`, which loads deterministic in-memory data.
+launch the app with `UITEST=1`, which loads deterministic in-memory data
+(`UITEST_SEED` and `UITEST_STORAGE` select variants, such as storage that can't
+be read; see `Timecard/UITestSupport.swift`).
 
 ```sh
 xcodebuild test -scheme Timecard \
@@ -166,13 +178,18 @@ include the latest run.
 ## Automatic backups
 
 So you never rely on remembering to export, the app auto-backs-up after **every
-change** (and on launch) to two files in its Documents folder:
+change** (and on launch) in its Documents folder:
 
 - **`Timecard-Backup.csv`** — the run history, one row per completed run, in the
   same spreadsheet-friendly format as Export. Does not include colors/ordering.
 - **`Timecard-Backup.json`** — a full, **restorable** snapshot of the complete
   setup: every timer's name, color, and order, plus the run history and the
-  active run. Dropping this back in as `timecard.json` recreates the exact state.
+  active run. It mirrors the current state, so it is overwritten by every change.
+- **`Backups/Timecard-YYYY-MM-DD.json`** — a dated copy of that snapshot for each
+  day you used the app. Today's copy follows your changes; earlier days' copies
+  are left alone, so each holds that day's final state. The newest 30 are kept.
+  These are what let you go back after a mistake (a wrong delete, restoring the
+  wrong file), which the mirror alone can't, since the mistake reaches it at once.
 
 That folder is exposed (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`),
 so you can reach both backups — and the live `timecard.json` — without Xcode:
@@ -192,7 +209,21 @@ with an empty file. You can also force them from the toolbar menu (top right) �
 **replaces all current data** with the backup's, so it asks for explicit
 confirmation first (it shows how many timers/runs are being swapped) and can't be
 undone. You can restore from a backup stored anywhere the Files app can reach
-(On My iPhone, iCloud Drive, etc.).
+(On My iPhone, iCloud Drive, etc.), including the dated copies in `Backups`.
+A timer that was running when the backup was made carries on from when it
+started, however long ago, and the confirmation names it. A file with nothing in
+it, or one saved by a newer version of the app, is refused.
+
+Use Restore rather than copying a file over `timecard.json` by hand: the app
+only reads that file at launch, so a copy dropped in while the app is still in
+memory is overwritten by its next save.
+
+**If the data file can't be read**, the app says so instead of opening empty,
+and shows the underlying error. Nothing is saved while it is in that state, so
+the file is left exactly as it was. It retries whenever it becomes active or the
+phone is unlocked; you can also restore a backup or start empty from that
+screen, and either one keeps the unreadable file, renamed
+`timecard-unreadable-<date>.json`, next to the others.
 
 **Caveat:** these backups live in the app's own storage, so they survive
 re-signing and app updates but **not deleting the app**. For true off-device
@@ -228,9 +259,15 @@ iCloud entitlement, which is why it isn't the default.)
   across a rename), and files saved before this change are migrated on load by
   seeding each group from its first member's old per-timer color.
 - **Forward-compatible storage.** The on-disk JSON carries a `schemaVersion`, and
-  decoding tolerates missing fields — so older/newer files still load. New
+  within a version decoding tolerates missing and unknown fields — so new
   optional fields (timer colors, categories, notes, tags…) can be added without a
-  migration.
+  migration. A file with a *higher* schema version is refused rather than loaded
+  and silently stripped of whatever that version added.
+- **A failed load is not an empty document.** `TimecardStore.loadError` marks a
+  store whose data couldn't be read; while it is set, `persist()` and the backups
+  do nothing, so the file on disk can't be replaced by the empty placeholder in
+  memory. Leaving that state by restoring or starting empty first moves the
+  unreadable file aside (`TimecardStorage.setAsideStoredData()`).
 - **Pluggable persistence.** `TimecardStorage` is a protocol; the app uses a
   JSON file in Documents, tests use an in-memory backend, and iCloud/a database
   could be dropped in later.

@@ -7,9 +7,16 @@ import Foundation
 /// in iCloud, a database, etc. without touching the business logic.
 public protocol TimecardStorage {
     /// Loads saved data, returning an empty document if nothing is stored yet.
+    /// Throws when something *is* stored but can't be read or understood — the
+    /// caller must then not ``save(_:)`` over it (see ``setAsideStoredData()``).
     func load() throws -> TimecardData
     /// Persists the given data, overwriting any previous contents.
     func save(_ data: TimecardData) throws
+    /// Moves whatever is currently stored out of the way, keeping it, so the
+    /// next ``save(_:)`` starts afresh. Used before replacing data that could
+    /// not be loaded, so the unreadable original is never destroyed. Does
+    /// nothing when nothing is stored.
+    func setAsideStoredData() throws
 }
 
 // MARK: - File storage
@@ -50,25 +57,55 @@ public final class FileTimecardStorage: TimecardStorage {
         let raw = try encoder.encode(data)
         try raw.write(to: url, options: .atomic)
     }
+
+    /// Renames the file to `<name>-unreadable-<yyyyMMdd-HHmmss>.<ext>` beside
+    /// itself (so it stays visible in the Files app).
+    public func setAsideStoredData() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let name = url.deletingPathExtension().lastPathComponent
+            + "-unreadable-" + stamp.string(from: Date())
+        let destination = url.deletingLastPathComponent()
+            .appendingPathComponent(name)
+            .appendingPathExtension(url.pathExtension)
+        try FileManager.default.moveItem(at: url, to: destination)
+    }
 }
 
 // MARK: - In-memory storage
 
-/// Non-persistent storage backed by a dictionary, for tests and previews.
+/// Non-persistent storage holding the document in memory, for tests and
+/// previews. It can be told to fail, to exercise the store's error handling.
 public final class InMemoryTimecardStorage: TimecardStorage {
     public private(set) var stored: TimecardData
-    /// Number of times ``save(_:)`` was called — handy for asserting that the
+    /// Number of times ``save(_:)`` succeeded — handy for asserting that the
     /// store persists when expected (e.g. after each mutation, on autosave).
     public private(set) var saveCount = 0
+    /// Number of times ``setAsideStoredData()`` was called.
+    public private(set) var setAsideCount = 0
+    /// When set, ``load()`` throws it — as if the stored file were unreadable.
+    public var loadError: Error?
+    /// When set, ``save(_:)`` throws it and stores nothing.
+    public var saveError: Error?
 
     public init(initial: TimecardData = TimecardData()) {
         self.stored = initial
     }
 
-    public func load() throws -> TimecardData { stored }
+    public func load() throws -> TimecardData {
+        if let loadError { throw loadError }
+        return stored
+    }
 
     public func save(_ data: TimecardData) throws {
+        if let saveError { throw saveError }
         stored = data
         saveCount += 1
+    }
+
+    public func setAsideStoredData() throws {
+        setAsideCount += 1
     }
 }

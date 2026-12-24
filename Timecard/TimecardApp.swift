@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TimecardKit
 
 /// App entry point.
@@ -21,9 +22,7 @@ struct TimecardApp: App {
         // UI tests launch with deterministic, in-memory data (no disk, no
         // backups) so gesture tests like history pinch-zoom are reproducible.
         if UITestSupport.isRunning {
-            _store = StateObject(wrappedValue: TimecardStore(
-                storage: InMemoryTimecardStorage(initial: UITestSupport.launchSeed())
-            ))
+            _store = StateObject(wrappedValue: TimecardStore(storage: UITestSupport.launchStorage()))
         } else {
             _store = StateObject(wrappedValue: TimecardStore(
                 storage: FileTimecardStorage.documentsStore(),
@@ -43,13 +42,33 @@ struct TimecardApp: App {
                 // up to date, even if it was removed or this is a new install
                 // restoring data.
                 .task { store.backupNow() }
+                // The data file can be unreadable at launch simply because the
+                // device hasn't been unlocked since it restarted; retry as soon
+                // as protected files become available.
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataDidBecomeAvailableNotification
+                )) { _ in
+                    retryLoadIfNeeded()
+                }
         }
         .onChange(of: scenePhase) { _, phase in
-            // Persist whenever we leave the foreground (backgrounded or about to
-            // be suspended/terminated) so the latest state is always on disk.
-            if phase != .active {
+            if phase == .active {
+                retryLoadIfNeeded()
+            } else {
+                // Persist whenever we leave the foreground (backgrounded or about
+                // to be suspended/terminated) so the latest state is always on
+                // disk. (A store that never loaded saves nothing.)
                 store.autosave()
             }
+        }
+    }
+
+    /// If the data couldn't be read earlier, tries again; on success also
+    /// refreshes the backups, which the launch-time refresh had to skip.
+    private func retryLoadIfNeeded() {
+        guard store.loadError != nil else { return }
+        if store.reload() {
+            store.backupNow()
         }
     }
 }

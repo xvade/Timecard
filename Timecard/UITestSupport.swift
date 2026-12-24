@@ -10,6 +10,28 @@ enum UITestSupport {
         ProcessInfo.processInfo.environment["UITEST"] == "1"
     }
 
+    /// Stands in for a data file that can't be read or written.
+    struct SimulatedStorageFailure: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// The storage the app uses under UI test: in-memory, holding
+    /// ``launchSeed()``. `UITEST_STORAGE` can make it misbehave — `unreadable`
+    /// fails every load (the app can't read its data), `unwritable` fails every
+    /// save — to exercise the screens that report those failures.
+    static func launchStorage() -> InMemoryTimecardStorage {
+        let storage = InMemoryTimecardStorage(initial: launchSeed())
+        switch ProcessInfo.processInfo.environment["UITEST_STORAGE"] {
+        case "unreadable":
+            storage.loadError = SimulatedStorageFailure(errorDescription: "Simulated: the data file couldn't be read.")
+        case "unwritable":
+            storage.saveError = SimulatedStorageFailure(errorDescription: "Simulated: the data file couldn't be written.")
+        default:
+            break
+        }
+        return storage
+    }
+
     /// The data the app starts with under UI test. `UITEST_SEED` picks a variant;
     /// unset (or unknown) gives the default ``seed(now:)``.
     static func launchSeed() -> TimecardData {

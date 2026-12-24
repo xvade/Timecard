@@ -13,6 +13,9 @@ A single-tasking iOS time tracker (SwiftUI, iOS 17+, no third-party dependencies
   complicated one.
 - `TimecardUITests/` — XCUITests. They launch the app with `UITEST=1`, which loads
   in-memory seed data from `Timecard/UITestSupport.swift` instead of the real file.
+  `UITEST_SEED=crowdedRoot` picks a root long enough to scroll;
+  `UITEST_STORAGE=unreadable` / `unwritable` makes loading / saving fail. The default
+  seed is placed relative to "now": keep its runs from overlapping at any hour.
 - `Timecard.xcodeproj` — one scheme, `Timecard`. Its files are listed by hand in
   `project.pbxproj` (no synchronized folders), so a new file in `Timecard/` or
   `TimecardUITests/` needs a file reference, a build-file entry and a group entry there.
@@ -53,5 +56,9 @@ xcrun simctl io "iPhone 17" screenshot <file>
 - Views find elements in UI tests by accessibility identifier (`timer-<leaf>`,
   `folder-<name>`, `event-<leaf>`, `edit-…`); keep them stable or update the tests.
 - The store takes an injectable clock (`now:`); tests never read the real time.
-- On-disk JSON decoding is tolerant: a new field must decode when absent.
+- On-disk JSON decoding is tolerant: a new field must decode when absent. A change
+  an older build could not safely ignore needs a `schemaVersion` bump (older builds
+  then refuse the file instead of saving over it).
+- Never write user data from a store that failed to load (`TimecardStore.loadError`),
+  and report save or backup failures to the user; do not swallow them.
 - Update `README.md` when behavior it describes changes, and tick items in `TODO.md`.

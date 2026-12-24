@@ -1,21 +1,28 @@
 import SwiftUI
 import TimecardKit
-import UniformTypeIdentifiers
 
 /// Root container: two horizontally-paged screens. Page 0 is ``HomeView``;
 /// swiping left reveals ``HistoryView`` (page 1), and swiping right returns to
 /// Home. Implemented with a page-style `TabView` so the gesture and bounds are
 /// the standard system behavior.
+///
+/// While the app's data can't be read, neither is shown: ``LoadFailureView``
+/// takes their place, so there is no empty-looking app to start using.
 struct ContentView: View {
+    @EnvironmentObject private var store: TimecardStore
     /// 0 = Home, 1 = History. UI tests start on History to exercise its gestures.
     @State private var page = UITestSupport.isRunning ? 1 : 0
 
     var body: some View {
-        TabView(selection: $page) {
-            HomeView().tag(0)
-            HistoryView().tag(1)
+        if let error = store.loadError {
+            LoadFailureView(error: error)
+        } else {
+            TabView(selection: $page) {
+                HomeView().tag(0)
+                HistoryView().tag(1)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
     }
 }
 
@@ -47,12 +54,10 @@ struct HomeView: View {
     @State private var renamingFolder: [String]?
     /// Working text for the folder-rename alert.
     @State private var renameFolderText = ""
-    /// Presents the system file picker for choosing a backup to restore.
+    /// Starts the restore-from-backup flow (file picker, then confirmation).
     @State private var isImportingBackup = false
-    /// A successfully decoded backup awaiting the user's confirmation to apply.
-    @State private var pendingRestore: TimecardData?
-    /// Message shown when a chosen file can't be read as a backup.
-    @State private var restoreError: String?
+    /// A failed manual backup or export to tell the user about.
+    @State private var failure: Failure?
 
     /// Periodic safety-net save. Fires every five minutes; we only write when a
     /// timer is actually running. Writing a small JSON file that rarely is
@@ -65,6 +70,11 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 ActiveTimerHeader()
                     .padding(.vertical, 12)
+
+                // Changes that didn't reach the disk or the backups: say so.
+                if let problem = SaveProblem(store: store) {
+                    SaveWarningBanner(problem: problem) { store.persist() }
+                }
 
                 Divider()
 
@@ -143,33 +153,15 @@ struct HomeView: View {
             } message: {
                 Text("Your timers and full history were backed up (CSV + JSON).\nFind them in Files › On My iPhone › Timecard.")
             }
-            .fileImporter(
-                isPresented: $isImportingBackup,
-                allowedContentTypes: [.json],
-                allowsMultipleSelection: false,
-                onCompletion: handleBackupSelection
-            )
-            // Require explicit, destructive confirmation before overwriting data.
+            .restoreFromBackup(isPresented: $isImportingBackup)
             .alert(
-                "Restore From Backup?",
-                isPresented: restoreConfirmationBinding,
-                presenting: pendingRestore
-            ) { backup in
-                Button("Cancel", role: .cancel) {}
-                Button("Replace All Data", role: .destructive) {
-                    store.restore(backup)
-                }
-            } message: { backup in
-                Text("""
-                This replaces your current \(store.timers.count) timer(s) and \
-                \(store.entries.count) run(s) with the backup's \(backup.timers.count) \
-                timer(s) and \(backup.entries.count) run(s). This can't be undone.
-                """)
-            }
-            .alert("Couldn't Restore", isPresented: restoreErrorBinding) {
+                failure?.title ?? "",
+                isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
+                presenting: failure
+            ) { _ in
                 Button("OK", role: .cancel) {}
-            } message: {
-                Text(restoreError ?? "")
+            } message: { failure in
+                Text(failure.message)
             }
             .alert("Rename Folder", isPresented: renameFolderBinding) {
                 TextField("Folder name", text: $renameFolderText)
@@ -363,51 +355,19 @@ struct HomeView: View {
 
     // MARK: Export
 
-    /// Forces the automatic backup to refresh immediately, then confirms.
-    /// (Backups also happen on their own after every run; this is for peace of
-    /// mind before, say, deleting the app or handing off the phone.)
+    /// Forces the automatic backup to refresh immediately, then says whether it
+    /// was written. (Backups also happen on their own after every change; this
+    /// is for peace of mind before, say, deleting the app or handing off the
+    /// phone — so it must not claim success when the write failed.)
     private func backUpNow() {
-        store.backupNow()
-        didBackUp = true
-    }
-
-    // MARK: Restore
-
-    /// Reads the picked file and, on success, stages it in `pendingRestore` to
-    /// trigger the confirmation alert. Nothing is changed until the user
-    /// confirms. Decode/read failures surface a friendly error.
-    private func handleBackupSelection(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            // Files chosen outside the app's sandbox need security-scoped access.
-            let didAccess = url.startAccessingSecurityScopedResource()
-            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                pendingRestore = try JSONDecoder().decode(TimecardData.self, from: data)
-            } catch {
-                restoreError = "“\(url.lastPathComponent)” isn't a valid Timecard backup."
-            }
-        case .failure(let error):
-            restoreError = error.localizedDescription
+        if store.backupNow() {
+            didBackUp = true
+        } else {
+            failure = Failure(
+                title: "Backup Failed",
+                message: store.lastBackupError?.localizedDescription ?? "The backup could not be written."
+            )
         }
-    }
-
-    /// Presents the restore confirmation while a decoded backup is staged.
-    private var restoreConfirmationBinding: Binding<Bool> {
-        Binding(
-            get: { pendingRestore != nil },
-            set: { if !$0 { pendingRestore = nil } }
-        )
-    }
-
-    /// Presents the restore-error alert while a message is set.
-    private var restoreErrorBinding: Binding<Bool> {
-        Binding(
-            get: { restoreError != nil },
-            set: { if !$0 { restoreError = nil } }
-        )
     }
 
     /// Presents the folder-rename alert while a folder is staged for renaming.
@@ -427,8 +387,8 @@ struct HomeView: View {
             try CSVExporter.write(entries: store.entries, to: url)
             exportDocument = ExportDocument(url: url)
         } catch {
-            // Export is best-effort; the underlying data is untouched on failure.
-            // A production app could surface an alert here.
+            // The underlying data is untouched; just say the export didn't happen.
+            failure = Failure(title: "Export Failed", message: error.localizedDescription)
         }
     }
 
@@ -438,6 +398,63 @@ struct HomeView: View {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         return formatter
     }()
+}
+
+/// A failed user-initiated action (manual backup, export) to report in an alert.
+private struct Failure {
+    let title: String
+    let message: String
+}
+
+/// Changes that exist only in memory, or backups that have fallen behind.
+private struct SaveProblem {
+    let title: String
+    let detail: String
+
+    /// The store's current save or backup failure, if any; an unsaved change
+    /// is the more serious, so it wins.
+    init?(store: TimecardStore) {
+        if let error = store.lastSaveError {
+            title = "Changes aren't being saved"
+            detail = error.localizedDescription
+        } else if let error = store.lastBackupError {
+            title = "Backups aren't being written"
+            detail = error.localizedDescription
+        } else {
+            return nil
+        }
+    }
+}
+
+/// A band under the header warning that saving or backing up is failing, with
+/// the reason and a way to try again. It stays until a save succeeds.
+private struct SaveWarningBanner: View {
+    let problem: SaveProblem
+    let onRetry: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(problem.title)
+                    .font(.subheadline.weight(.semibold))
+                Text(problem.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+            Spacer(minLength: 8)
+            Button("Retry", action: onRetry)
+                .font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.15))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("save-warning")
+    }
 }
 
 /// What the home grid is showing, used as the scroll view's identity so each

@@ -21,11 +21,14 @@
 		AA0000000000000000000055 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000054 /* HistoryView.swift */; };
 		AA0000000000000000000057 /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000056 /* UITestSupport.swift */; };
 		AA0000000000000000000059 /* AdaptiveGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000058 /* AdaptiveGrid.swift */; };
+		AA000000000000000000005B /* RestoreFromBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000005A /* RestoreFromBackup.swift */; };
+		AA000000000000000000005D /* LoadFailureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000005C /* LoadFailureView.swift */; };
 		BB0000000000000000000012 /* HistoryZoomUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000011 /* HistoryZoomUITests.swift */; };
 		BB0000000000000000000014 /* HistoryEditUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* HistoryEditUITests.swift */; };
 		BB0000000000000000000016 /* EditTimersUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* EditTimersUITests.swift */; };
 		BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* HistoryMidnightUITests.swift */; };
 		BB000000000000000000001A /* FolderBrowserUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000019 /* FolderBrowserUITests.swift */; };
+		BB000000000000000000001C /* DataSafetyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000001B /* DataSafetyUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -53,12 +56,15 @@
 		AA0000000000000000000054 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000056 /* UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSupport.swift; sourceTree = "<group>"; };
 		AA0000000000000000000058 /* AdaptiveGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptiveGrid.swift; sourceTree = "<group>"; };
+		AA000000000000000000005A /* RestoreFromBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFromBackup.swift; sourceTree = "<group>"; };
+		AA000000000000000000005C /* LoadFailureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadFailureView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000010 /* TimecardUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TimecardUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000000000000000000011 /* HistoryZoomUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryZoomUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000013 /* HistoryEditUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryEditUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000015 /* EditTimersUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditTimersUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000017 /* HistoryMidnightUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMidnightUITests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000019 /* FolderBrowserUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderBrowserUITests.swift; sourceTree = "<group>"; };
+		BB000000000000000000001B /* DataSafetyUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSafetyUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -113,6 +119,8 @@
 				AA0000000000000000000054 /* HistoryView.swift */,
 				AA0000000000000000000056 /* UITestSupport.swift */,
 				AA0000000000000000000058 /* AdaptiveGrid.swift */,
+				AA000000000000000000005A /* RestoreFromBackup.swift */,
+				AA000000000000000000005C /* LoadFailureView.swift */,
 				AA000000000000000000004E /* Assets.xcassets */,
 			);
 			path = Timecard;
@@ -126,6 +134,7 @@
 				BB0000000000000000000015 /* EditTimersUITests.swift */,
 				BB0000000000000000000017 /* HistoryMidnightUITests.swift */,
 				BB0000000000000000000019 /* FolderBrowserUITests.swift */,
+				BB000000000000000000001B /* DataSafetyUITests.swift */,
 			);
 			path = TimecardUITests;
 			sourceTree = "<group>";
@@ -239,6 +248,8 @@
 				AA0000000000000000000055 /* HistoryView.swift in Sources */,
 				AA0000000000000000000057 /* UITestSupport.swift in Sources */,
 				AA0000000000000000000059 /* AdaptiveGrid.swift in Sources */,
+				AA000000000000000000005B /* RestoreFromBackup.swift in Sources */,
+				AA000000000000000000005D /* LoadFailureView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -251,6 +262,7 @@
 				BB0000000000000000000016 /* EditTimersUITests.swift in Sources */,
 				BB0000000000000000000018 /* HistoryMidnightUITests.swift in Sources */,
 				BB000000000000000000001A /* FolderBrowserUITests.swift in Sources */,
+				BB000000000000000000001C /* DataSafetyUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

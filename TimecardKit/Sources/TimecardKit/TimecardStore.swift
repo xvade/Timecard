@@ -11,6 +11,7 @@ import Combine
 ///   the current run and leaves the app idle.
 /// - Manages the editable list of timers (add / rename / remove / reorder).
 /// - Persists after every mutation, plus a periodic autosave while running.
+/// - Never saves over stored data it failed to read (see ``loadError``).
 ///
 /// The current wall-clock time is injected via `now` so the timing logic is
 /// fully deterministic in tests.
@@ -18,9 +19,25 @@ public final class TimecardStore: ObservableObject {
     /// The complete application state. Published so views update on any change.
     @Published public private(set) var data: TimecardData
 
-    /// The last error encountered while saving, surfaced for optional UI display.
-    /// Saving failures are non-fatal — the in-memory state remains valid.
+    /// Why the stored data could not be read, or `nil` once it has been.
+    ///
+    /// While this is set the store is *not loaded*: ``data`` is an empty
+    /// placeholder, and nothing is saved or backed up — writing that placeholder
+    /// out would destroy the real data the moment it became readable again
+    /// (a locked device, a damaged file, a file from a newer version). The app
+    /// shows the failure instead of its normal screens. The way out is
+    /// ``reload()`` succeeding, or the user choosing ``restore(_:)`` or
+    /// ``startEmpty()``, both of which set the unreadable data aside first.
+    @Published public private(set) var loadError: Error?
+
+    /// The error from the most recent save, or `nil` if it succeeded. A failed
+    /// save is non-fatal — the in-memory state remains valid and the next save
+    /// retries — but the app shows it, since until one succeeds the changes
+    /// exist only in memory.
     @Published public private(set) var lastSaveError: Error?
+
+    /// The error from the most recent backup, or `nil` if it succeeded.
+    @Published public private(set) var lastBackupError: Error?
 
     private let storage: TimecardStorage
     private let backupWriter: BackupWriter?
@@ -39,16 +56,62 @@ public final class TimecardStore: ObservableObject {
         self.storage = storage
         self.backupWriter = backupWriter
         self.now = now
-        // Load whatever was saved previously; fall back to an empty document so a
-        // corrupt or missing file never prevents the app from launching.
+        // Load whatever was saved previously. A missing file is simply an empty
+        // document; a file that can't be read leaves the store not loaded (see
+        // `loadError`) rather than pretending there was nothing there.
         do {
             self.data = try storage.load()
         } catch {
             self.data = TimecardData()
-            self.lastSaveError = error
+            self.loadError = error
         }
         // Bridge older files (per-timer colors) into the top-level group colors.
-        migrateGroupColorsIfNeeded()
+        if loadError == nil { migrateGroupColorsIfNeeded() }
+    }
+
+    // MARK: Recovering from a failed load
+
+    /// Tries again to read the stored data after a failed load, returning
+    /// whether the store is now loaded. Does nothing (and returns `true`) when
+    /// it already is. Worth calling whenever the cause may have passed — the
+    /// app does so each time it becomes active and when the device is unlocked.
+    @discardableResult
+    public func reload() -> Bool {
+        guard loadError != nil else { return true }
+        do {
+            data = try storage.load()
+            loadError = nil
+            migrateGroupColorsIfNeeded()
+            return true
+        } catch {
+            loadError = error
+            return false
+        }
+    }
+
+    /// Gives up on stored data that can't be read and starts with an empty
+    /// document. The unreadable data is set aside, not deleted. Does nothing
+    /// when the store is loaded.
+    public func startEmpty() {
+        guard loadError != nil else { return }
+        replaceData(with: TimecardData())
+    }
+
+    /// Makes `newData` the whole state and saves it. If the stored data could
+    /// not be read, it is first set aside so this save doesn't destroy it; if
+    /// even that fails, nothing changes and the failure is left in place.
+    private func replaceData(with newData: TimecardData) {
+        if loadError != nil {
+            do {
+                try storage.setAsideStoredData()
+            } catch {
+                loadError = error
+                return
+            }
+            loadError = nil
+        }
+        data = newData
+        migrateGroupColorsIfNeeded(alwaysPersist: true)
     }
 
     // MARK: Derived state
@@ -191,11 +254,13 @@ public final class TimecardStore: ObservableObject {
     /// Replaces the entire state with a restored backup snapshot and persists
     /// it. Used by the in-app restore flow *after* the user confirms, since it
     /// discards all current timers, history, and any running timer. A backup
-    /// predating top-level group colors is migrated on the way in.
+    /// predating top-level group colors is migrated on the way in. Also the way
+    /// out of a failed load (``loadError``): the unreadable data is set aside.
+    ///
+    /// A timer that was running when the backup was made resumes from its
+    /// original start, however long ago that was.
     public func restore(_ restored: TimecardData) {
-        data = restored
-        migrateGroupColorsIfNeeded()
-        persist()
+        replaceData(with: restored)
     }
 
     // MARK: Colors (per top-level group)
@@ -239,14 +304,14 @@ public final class TimecardStore: ObservableObject {
     /// Bridges files saved before colors became a top-level-group property: each
     /// group without a color adopts its first member's old per-timer color (so
     /// existing setups keep a sensible look), and any remaining gaps fall to the
-    /// palette. Persists only if it changed something.
-    private func migrateGroupColorsIfNeeded() {
+    /// palette. Persists only if it changed something, unless `alwaysPersist`.
+    private func migrateGroupColorsIfNeeded(alwaysPersist: Bool = false) {
         var changed = false
         for timer in data.timers where data.topLevelColors[timer.topLevelKey] == nil {
             data.topLevelColors[timer.topLevelKey] = timer.color
             changed = true
         }
-        if changed { persist() }
+        if changed || alwaysPersist { persist() }
     }
 
     /// Renames (and/or moves) the timer with `id`. The new name may be a folder
@@ -417,7 +482,6 @@ public final class TimecardStore: ObservableObject {
         data.entries[index].startedAt = start
         data.entries[index].stoppedAt = stop
         persist()
-        runBackup()
     }
 
     /// Deletes the recorded entry with `id`. Unknown ids are ignored.
@@ -425,7 +489,6 @@ public final class TimecardStore: ObservableObject {
         guard data.entries.contains(where: { $0.id == id }) else { return }
         data.entries.removeAll { $0.id == id }
         persist()
-        runBackup()
     }
 
     /// Reassigns the entry with `id` to a different timer, snapshotting that
@@ -437,7 +500,6 @@ public final class TimecardStore: ObservableObject {
         data.entries[index].timerID = timer.id
         data.entries[index].timerName = timer.name
         persist()
-        runBackup()
     }
 
     /// The limits within which the entry with `id` may be resized without
@@ -520,7 +582,6 @@ public final class TimecardStore: ObservableObject {
         )
         data.entries.append(entry)
         persist()
-        runBackup()
         return entry.id
     }
 
@@ -533,15 +594,26 @@ public final class TimecardStore: ObservableObject {
 
     // MARK: Backup
 
-    /// Refreshes the automatic backup with the current full state. Called after
-    /// every change (via ``persist()``); also safe to call on launch to ensure
-    /// the backup files exist. No-op when no ``BackupWriter`` was provided.
-    public func backupNow() {
+    /// Refreshes the automatic backup with the current full state, returning
+    /// whether it was written (the failure, if any, is in ``lastBackupError``).
+    /// Backups also happen after every change (via ``persist()``); this is for
+    /// launch, so the files always exist, and for the manual "Back Up Now".
+    /// Does nothing and returns `false` while the store is not loaded; returns
+    /// `true` when no ``BackupWriter`` was provided.
+    @discardableResult
+    public func backupNow() -> Bool {
+        guard loadError == nil else { return false }
         runBackup()
+        return lastBackupError == nil
     }
 
     private func runBackup() {
-        backupWriter?.backup(data)
+        do {
+            try backupWriter?.backup(data)
+            if lastBackupError != nil { lastBackupError = nil }
+        } catch {
+            lastBackupError = error
+        }
     }
 
     // MARK: Persistence
@@ -552,7 +624,11 @@ public final class TimecardStore: ObservableObject {
     /// error never crashes the app or loses in-memory state. Backing up here (as
     /// opposed to only on recorded runs) keeps the full setup — names, colors,
     /// order — captured in the backup too.
+    ///
+    /// Does nothing while the store is not loaded (``loadError``): the state in
+    /// memory is then a placeholder, and the data on disk must be left alone.
     public func persist() {
+        guard loadError == nil else { return }
         do {
             try storage.save(data)
             if lastSaveError != nil { lastSaveError = nil }
