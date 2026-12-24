@@ -13,6 +13,7 @@ struct ContentView: View {
     private enum Page { case mood, home, history }
 
     @EnvironmentObject private var store: TimecardStore
+    @Environment(\.scenePhase) private var scenePhase
     /// UI tests start on History to exercise its gestures.
     @State private var page: Page = UITestSupport.isRunning ? .history : .home
 
@@ -26,19 +27,28 @@ struct ContentView: View {
                 HistoryView().tag(Page.history)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            // Always open to the same screen: whatever page was showing when the
+            // app was left, the next pickup starts on Home (which resets itself
+            // to its root folder at the same moment).
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { page = .home }
+            }
         }
     }
 }
 
-/// The home screen (page 0).
+/// The home screen (the middle page).
 ///
 /// Layout, top to bottom:
-/// 1. ``ActiveTimerHeader`` — the running timer's name and live elapsed time.
-/// 2. A grid of user-defined timer buttons (empty to start with).
-/// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
+/// 1. The top bar: **Edit** (manage timers), the search field in the middle,
+///    and the **Data** menu (export the CSVs or the full JSON, back up /
+///    restore, Settings).
+/// 2. ``ActiveTimerHeader`` — the running timer's path and live elapsed time.
+/// 3. ``PagedGrid`` — the timers and folders of the folder being browsed,
+///    three to a row. It doesn't scroll: what doesn't fit is on further pages,
+///    and its bottom row is always back / home / more.
 ///
-/// The toolbar hosts **Edit** (manage timers) and a **Data** menu (export the
-/// CSVs or the full JSON, back up / restore, Settings).
+/// There is no stop button: a timer runs until another is started.
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
     /// Background location recording; its log goes into the export, and Settings.
@@ -57,9 +67,16 @@ struct HomeView: View {
     @State private var didBackUp = false
     /// Current text in the search field; filters the timer grid by name.
     @State private var searchText = ""
-    /// The folder currently being browsed (empty = root). Drilling in appends a
-    /// component; the breadcrumb / Back pops it.
-    @State private var browsePath: [String] = []
+    /// Where the grid is (folder and page) and the steps taken to get there,
+    /// which the back button undoes one at a time.
+    @State private var trail = BrowseTrail()
+    /// The page of search results showing, while searching.
+    @State private var searchPage = 0
+    /// Whether the search field has the keyboard.
+    @FocusState private var isSearchFocused: Bool
+
+    /// The folder currently being browsed (empty = root).
+    private var browsePath: [String] { trail.current.folder }
     /// The folder being renamed (its full path), or `nil` when not renaming.
     @State private var renamingFolder: [String]?
     /// Working text for the folder-rename alert.
@@ -81,7 +98,7 @@ struct HomeView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 ActiveTimerHeader()
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 6)
 
                 // Changes that didn't reach the disk or the backups: say so.
                 if let problem = SaveProblem(store: store) {
@@ -90,40 +107,19 @@ struct HomeView: View {
 
                 Divider()
 
-                // Breadcrumb only while browsing inside a folder (not searching).
-                if isSearching == false && !browsePath.isEmpty {
-                    breadcrumbBar
-                    Divider()
-                }
-
-                ScrollView {
-                    if store.timers.isEmpty {
-                        emptyState
-                    } else if isSearching {
-                        searchResults
-                    } else {
-                        folderBrowser
-                    }
-                }
-                // A new scroll view for each folder (and for search results), so
-                // every folder opens at its top. Reusing one scroll view let the
-                // previous folder's scroll position carry into the next, which
-                // could leave a short folder scrolled out of sight.
-                .id(isSearching ? GridPage.search : GridPage.folder(browsePath))
-
-                StopButton()
-                    .padding()
+                grid
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             }
             .navigationTitle("Timecard")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $searchText,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search timers"
-            )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Edit") { isEditing = true }
+                }
+                // Search sits where the title was.
+                ToolbarItem(placement: .principal) {
+                    searchField
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -195,10 +191,10 @@ struct HomeView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     if let folder = renamingFolder {
-                        if store.renameFolder(folder, to: renameFolderText) {
-                            // Stay in sync if we're browsing inside the renamed folder.
-                            syncBrowsePathAfterRename(folder, to: renameFolderText)
-                        } else if !TimerPath(renameFolderText).isEmpty {
+                        // (Only a folder shown in the grid can be renamed, so the
+                        // folder being browsed never changes its own path here.)
+                        if !store.renameFolder(folder, to: renameFolderText),
+                           !TimerPath(renameFolderText).isEmpty {
                             renameFolderConflict = renameFolderText
                         }
                     }
@@ -221,28 +217,46 @@ struct HomeView: View {
             // which only make the scene `.inactive`) untouched.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
-                    browsePath = []
+                    trail.goHome()
+                    searchText = ""
+                    isSearchFocused = false
                 }
+            }
+            .onChange(of: searchText) { _, _ in
+                searchPage = 0
             }
         }
     }
 
     // MARK: Subviews
 
-    /// Shown before the user has created any timers.
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "timer")
-                .font(.system(size: 44))
+    /// The search field in the middle of the top bar.
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            Text("No timers yet")
-                .font(.headline)
-            Text("Tap **Edit** to add your first timer.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            TextField("Search timers", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($isSearchFocused)
+                .accessibilityIdentifier("search-field")
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .font(.subheadline)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(Color(.secondarySystemBackground)))
+        .frame(width: 230)
     }
 
     /// Whether the user is currently searching (non-empty query).
@@ -250,114 +264,128 @@ struct HomeView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    // MARK: Folder browsing
+    // MARK: The grid
 
-    /// Tappable path showing the current folder, with a Back control. Each
-    /// component jumps to that ancestor folder.
-    private var breadcrumbBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                Button {
-                    if !browsePath.isEmpty { browsePath.removeLast() }
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                        .labelStyle(.titleAndIcon)
-                        .font(.subheadline.weight(.medium))
-                }
+    /// One button in the grid.
+    private enum GridItem: Identifiable {
+        case folder(name: String, path: [String])
+        /// `showsFolderPath` is set in search results, where timers from
+        /// different folders are mixed.
+        case timer(TimerDefinition, showsFolderPath: Bool)
 
-                Divider().frame(height: 16)
-
-                Button("Home") { browsePath.removeAll() }
-                    .font(.subheadline)
-                ForEach(Array(browsePath.enumerated()), id: \.offset) { index, component in
-                    Image(systemName: "chevron.right")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                    Button(component) {
-                        // Jump to this ancestor by trimming deeper components.
-                        browsePath = Array(browsePath.prefix(index + 1))
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(index == browsePath.count - 1 ? Color.primary : Color.accentColor)
-                }
+        var id: String {
+            switch self {
+            case .folder(_, let path): return "folder:" + path.joined(separator: "/")
+            case .timer(let timer, _): return "timer:" + timer.id.uuidString
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
         }
     }
 
-    /// The contents of the folder currently being browsed: its subfolders and
-    /// the timers directly inside it, interleaved in their stored order.
-    private var folderBrowser: some View {
-        let contents = store.contents(ofFolder: browsePath)
-        return Group {
-            if contents.isEmpty {
+    /// What the grid shows: the matches while searching (flat, from every
+    /// folder), otherwise the folder being browsed — its subfolders and the
+    /// timers directly inside it, interleaved in their stored order.
+    private var gridItems: [GridItem] {
+        if isSearching {
+            return store.timers(matching: searchText).map { .timer($0, showsFolderPath: true) }
+        }
+        return store.contents(ofFolder: browsePath).items.map { item in
+            switch item {
+            case .subfolder(let name): return .folder(name: name, path: browsePath + [name])
+            case .timer(let timer): return .timer(timer, showsFolderPath: false)
+            }
+        }
+    }
+
+    private var grid: some View {
+        PagedGrid(
+            items: gridItems,
+            page: isSearching ? searchPage : trail.current.page,
+            canGoBack: isSearching || trail.canGoBack,
+            canGoHome: isSearching || !trail.isAtHome,
+            onBack: goBack,
+            onHome: {
+                searchText = ""
+                trail.goHome()
+            },
+            onMore: showMore
+        ) { item in
+            switch item {
+            case .folder(let name, let path):
+                FolderCell(
+                    name: name,
+                    folderColor: store.color(forPath: path.joined(separator: "/")),
+                    isCompact: true,
+                    action: { trail.open(path) },
+                    onRename: { beginRenamingFolder(path) }
+                )
+            case .timer(let timer, let showsFolderPath):
+                TimerButton(
+                    timer: timer,
+                    isActive: store.activeRun?.timerID == timer.id,
+                    timerColor: store.color(for: timer),
+                    showsFolderPath: showsFolderPath,
+                    isCompact: true
+                ) {
+                    store.startTimer(timer.id)
+                }
+            }
+        } placeholder: {
+            if store.timers.isEmpty {
+                emptyMessage(
+                    symbol: "timer", title: "No timers yet",
+                    detail: "Tap **Edit** to add your first timer."
+                )
+            } else if isSearching {
+                emptyMessage(
+                    symbol: "magnifyingglass", title: "No matches",
+                    detail: "No timer matches “\(searchText)”."
+                )
+            } else {
                 // Can happen if the folder's last timer was just deleted.
-                Text("This folder is empty")
-                    .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 64)
-            } else {
-                AdaptiveGrid {
-                    ForEach(contents.items) { item in
-                        switch item {
-                        case .subfolder(let name):
-                            let childPath = browsePath + [name]
-                            FolderCell(
-                                name: name,
-                                folderColor: store.color(forPath: childPath.joined(separator: "/")),
-                                action: { browsePath = childPath },
-                                onRename: { beginRenamingFolder(childPath) }
-                            )
-                        case .timer(let timer):
-                            timerButton(for: timer)
-                        }
-                    }
-                }
-                .padding()
+                emptyMessage(symbol: nil, title: "This folder is empty", detail: nil)
             }
         }
     }
 
-    /// Flat, global search results (full folder paths shown for disambiguation).
-    private var searchResults: some View {
-        let matches = store.timers(matching: searchText)
-        return Group {
-            if matches.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
-                    Text("No matches")
-                        .font(.headline)
-                    Text("No timer matches “\(searchText)”.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 64)
-                .padding(.horizontal)
-            } else {
-                AdaptiveGrid {
-                    ForEach(matches) { timer in
-                        timerButton(for: timer, showsFolderPath: true)
-                    }
-                }
-                .padding()
+    private func emptyMessage(symbol: String?, title: String, detail: LocalizedStringKey?) -> some View {
+        VStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 44))
+                    .foregroundStyle(.secondary)
             }
+            Text(title)
+                .font(.headline)
+            if let detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    /// Back undoes the last step. While searching that is the last page turn of
+    /// the results, or else the search itself.
+    private func goBack() {
+        if isSearching {
+            if searchPage > 0 {
+                searchPage -= 1
+            } else {
+                searchText = ""
+            }
+        } else {
+            trail.goBack()
         }
     }
 
-    /// A timer button wired to start its timer on tap.
-    private func timerButton(for timer: TimerDefinition, showsFolderPath: Bool = false) -> some View {
-        TimerButton(
-            timer: timer,
-            isActive: store.activeRun?.timerID == timer.id,
-            timerColor: store.color(for: timer),
-            showsFolderPath: showsFolderPath
-        ) {
-            store.startTimer(timer.id)
+    /// More shows the next page, wrapping to the first after the last.
+    private func showMore(pageCount: Int) {
+        if isSearching {
+            searchPage = (min(searchPage, pageCount - 1) + 1) % pageCount
+        } else {
+            trail.showMore(pageCount: pageCount)
         }
     }
 
@@ -365,17 +393,6 @@ struct HomeView: View {
     private func beginRenamingFolder(_ folder: [String]) {
         renamingFolder = folder
         renameFolderText = folder.last ?? ""
-    }
-
-    /// Keeps `browsePath` valid if the folder we're inside (or an ancestor) was
-    /// renamed, so the breadcrumb doesn't point at a now-nonexistent folder.
-    private func syncBrowsePathAfterRename(_ folder: [String], to newName: String) {
-        let newLeaf = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !newLeaf.isEmpty, browsePath.count >= folder.count,
-              Array(browsePath.prefix(folder.count)) == folder else { return }
-        var updated = browsePath
-        updated[folder.count - 1] = newLeaf
-        browsePath = updated
     }
 
     // MARK: Export
@@ -508,13 +525,6 @@ private struct SaveWarningBanner: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("save-warning")
     }
-}
-
-/// What the home grid is showing, used as the scroll view's identity so each
-/// folder (and the search results) gets a scroll view of its own.
-private enum GridPage: Hashable {
-    case folder([String])
-    case search
 }
 
 /// Identifiable wrapper so a freshly generated export file can drive a

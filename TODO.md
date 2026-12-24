@@ -33,17 +33,27 @@ first pass had been made against the older `main`.
 - [x] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
     - `main` already draws a running timer under a minute old as a full minute (488a5c5) and makes the running block editable (985342d). A minute is still only a sliver when zoomed out (under half a point at the smallest zoom).
     - Done: the running block is at least 44 points tall at any zoom, by extending the hours it is drawn across past "now" (2 h 45 min at the smallest zoom). Its label keeps the real elapsed time, and selected it keeps that height.
-- [ ] change the ui
-    - [ ] the header shouldn't get so much real estate, flatten the big bold last word of the current timer into its path and shrink the vertical margins to half their current size
-    - [ ] remove the stop current timer button
-    - [ ] move search to the center-top of the screen, instead of the word "timecard"
-    - [ ] always open to the same screen (the home screen with the timers)
-        - `main` already returns to the root folder; it still stays on Mood or History if that was the page showing.
-    - [ ] fit more buttons on the screen (make them smaller both vertically and horizontally, should be three per row)
-    - [ ] no more scroll, no more path indicator at the top
-        - [ ] the bottom right corner of the screen should be "more" button (same size as the other buttons) (indicated by a 3 dots symbol)
-        - [ ] the bottom left corner should be a back button (indicated by an arrow that starts on the left, goes right, then doubles back on itself)
-        - [ ] the bottom center button should be a home button (indicated by a house symbol)
+- [x] change the ui
+    - [x] the header shouldn't get so much real estate, flatten the big bold last word of the current timer into its path and shrink the vertical margins to half their current size
+        - the path is one line (`Work › Meetings › Standup`); the clock keeps its size (your answer)
+    - [x] remove the stop current timer button
+        - a timer now ends only when another starts, when its block is deleted in History ("Delete & Stop Timer"), or by the Stop Timer shortcut
+    - [x] move search to the center-top of the screen, instead of the word "timecard"
+    - [x] always open to the same screen (the home screen with the timers)
+        - leaving the app from Mood or History also comes back on Home
+    - [x] fit more buttons on the screen (make them smaller both vertically and horizontally, should be three per row)
+        - rows are at least 52 points tall and share the height equally: 8 rows of timers (24 buttons) plus the bottom row on an iPhone 17
+    - [x] no more scroll, no more path indicator at the top
+        - [x] the bottom right corner of the screen should be "more" button (same size as the other buttons) (indicated by a 3 dots symbol)
+            - next page, wrapping to the first after the last (your answer); it shows "2 / 3" under the dots and is dimmed when everything fits
+        - [x] the bottom left corner should be a back button (indicated by an arrow that starts on the left, goes right, then doubles back on itself)
+            - undoes the last step, a page turn or a folder opened (your answer); while searching it leaves the search
+        - [x] the bottom center button should be a home button (indicated by a house symbol)
+    - Decided without asking (you were asleep), easy to change:
+        - with the path bar gone, nothing on Home says which folder you are in
+        - the Change Timer picker in History keeps its old two-column scrolling grid
+        - the "Running · tap to restart" line is gone from the smaller buttons; the running timer's button is the solid-colored one
+        - Edit and the Data menu stay in the top bar, either side of the search field
 
 ## Features to add
 
@@ -94,7 +104,7 @@ Open, performance and upkeep:
 - [ ] every change re-encodes the whole document and rebuilds the whole CSV on the main thread, per keystroke and per color-picker tick (about 84 ms per keystroke at 10,000 runs on this Mac)
 - [ ] pinch zoom maps and sorts all history every frame (about 17 ms at 10,000 runs)
 - [ ] `testInsideFolderOffersOneInheritedColorControl` never checks that the rows lack a color control
-- [ ] dead code: `syncBrowsePathAfterRename` can never act; `neighborBounds(now:)` ignores `now`; `exportCSV()` has no callers
+- [ ] dead code: `neighborBounds(now:)` ignores `now`; `exportCSV()` has no callers (`syncBrowsePathAfterRename` was removed with the path bar)
 
 For the and-or tree (what the new model should make impossible):
 

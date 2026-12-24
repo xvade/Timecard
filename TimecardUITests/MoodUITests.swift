@@ -64,7 +64,11 @@ final class MoodUITests: XCTestCase {
         XCTAssertTrue(button.isSelected)
         XCUIDevice.shared.press(.home)
         app.activate()
+        // The app always reopens on Home; go back to the mood page to look.
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5), "reopening shows Home")
+        app.swipeRight()
         XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(button.isHittable, "back on the mood page")
         XCTAssertFalse(button.isSelected, "leaving the app clears the highlight")
     }
 }

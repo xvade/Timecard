@@ -62,9 +62,14 @@ There are two layers, and the split between them is strict:
   - Views find elements in UI tests by accessibility identifier (`timer-<leaf>`,
     `folder-<name>`, `event-<leaf>`, `edit-…`, `mood-<value>`); keep them stable or
     update the tests.
-  - The Home and picker grids use `AdaptiveGrid` (an eager `Layout`), not `LazyVGrid`,
-    and each folder gets its own scroll view (`.id(...)`): the lazy grid lost its cells
-    when its contents were swapped or the app was reopened.
+  - Home's grid is `PagedGrid`: three columns, no scrolling, bottom row back / home /
+    more (`nav-back`, `nav-home`, `nav-more`). Which folder and page it shows, and what
+    back undoes, is `BrowseTrail` in the kit; how items split into pages is `GridPaging`.
+    The Change Timer picker in History still scrolls and uses `AdaptiveGrid` (an eager
+    `Layout`). Neither uses `LazyVGrid`: the lazy grid lost its cells when its contents
+    were swapped or the app was reopened.
+  - `ContentView` returns to the Home page whenever the app goes to the background, and
+    `HomeView` to its first page; UI tests that leave and reopen the app land on Home.
   - `LocationTracker.shared` handles background location (`CLLocationManager`, started from
     `TimecardApp.init`, and inert under `UITEST=1`). It sits outside `TimecardStore`
     entirely: samples are appended straight to `Timecard-Locations.csv` through

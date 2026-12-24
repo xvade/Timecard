@@ -3,7 +3,8 @@ import TimecardKit
 
 /// The top-of-screen display of the currently running timer.
 ///
-/// When a timer is running it shows the timer's name and a live `HH:MM:SS`
+/// When a timer is running it shows the timer's full path on one line
+/// (`Work › Meetings › Standup`) and a live `HH:MM:SS`
 /// clock that ticks every second via `TimelineView` (which only updates while
 /// on screen, so it's energy-friendly). When idle it shows a muted placeholder.
 struct ActiveTimerHeader: View {
@@ -39,19 +40,15 @@ struct ActiveTimerHeader: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 4) {
             if let run = store.activeRun {
-                // Folder breadcrumb above the leaf name, when the timer is nested.
-                if let folders = runningPath?.folderComponents, !folders.isEmpty {
-                    Text(folders.joined(separator: " › "))
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                        .foregroundStyle(bandForeground.opacity(0.85))
-                }
-                Text(runningPath?.displayName ?? run.timerName)
-                    .font(.title2.weight(.semibold))
+                // The whole path on one line; no separate, larger leaf name.
+                Text((runningPath?.components ?? [run.timerName]).joined(separator: " › "))
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(bandForeground)
+                    .accessibilityIdentifier("running-timer-path")
 
                 // Re-render once per second to advance the elapsed clock.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -63,7 +60,7 @@ struct ActiveTimerHeader: View {
                 }
             } else {
                 Text("No timer running")
-                    .font(.title3)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(DurationFormatter.hms(0))
                     .font(.system(size: 56, weight: .bold, design: .monospaced))
@@ -71,7 +68,7 @@ struct ActiveTimerHeader: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
+        .padding(.vertical, 12)
         .padding(.horizontal, 16)
         // The band takes on the running timer's color, matching its button.
         .background(

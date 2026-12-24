@@ -5,17 +5,27 @@ timer to switch to it, and export your history as CSV to your laptop.
 
 ## Features
 
-- **Live header** — the running timer's name and elapsed time (`HH:MM:SS`),
-  updating every second, pinned to the top of the screen in a band tinted with
-  the running timer's color.
-- **Timer buttons** — a grid of timers you define. Tapping one stops whatever
-  was running (recording that run) and starts the tapped timer. Tapping the
-  timer that's already running **restarts** it (records the current run and
-  begins a fresh one).
-- **Fixed Stop button** — always present, not user-editable; ends the current
-  run and leaves the app idle. A run under a minute is treated as an accidental
-  tap: stopping it drops it rather than recording it, while switching to another
-  timer carries its time over (the new run inherits its start).
+- **Live header** — the running timer's full path on one line
+  (`Work › Meetings › Standup`) and its elapsed time (`HH:MM:SS`), updating
+  every second, in a compact band tinted with the running timer's color.
+- **Timer buttons** — a grid of timers you define, three to a row. Tapping one
+  stops whatever was running (recording that run) and starts the tapped timer.
+  Tapping the timer that's already running **restarts** it (records the current
+  run and begins a fresh one).
+- **No scrolling, no stop button** — the grid fills the screen below the header
+  and never scrolls. Its bottom row is always three buttons the same size as
+  the rest: **back** (bottom left, an arrow that doubles back) undoes the last
+  step, **home** (center) returns to the first page of the top level, and
+  **more** (bottom right, three dots) shows the next page when a folder holds
+  more than fits (24 per page on an iPhone 17), wrapping to the first page after
+  the last and showing which page you are on. There is no Stop button: a timer
+  runs until you start another. (To end one without starting another, delete
+  the running block in History, or use the **Stop Timer** shortcut.) A run
+  under a minute is treated as an accidental tap: switching to another timer
+  carries its time over (the new run inherits its start), and stopping it by
+  shortcut drops it.
+- **Always opens to Home** — whichever page (Mood, Home, History) and folder
+  were showing when you left, the app comes back on the first page of Home.
 - **History** — swipe left from Home for a Calendar-style timeline of past runs
   (swipe right to return). Each day is a full-day grid (25 hours on the day DST ends, with 1 AM shown twice, and 23 when it starts); runs are colored
   blocks sized to their real duration so they tile without overlapping (only one
@@ -54,8 +64,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   edit mode to adjust it. Tapping the open-ended past (before the first run) or
   the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is
-  a drill-down browser (tap a folder to open it; a breadcrumb walks back out),
-  while the running-timer header and Stop button stay pinned. Folders are
+  a drill-down browser (tap a folder to open it; **back** walks out one step at
+  a time and **home** goes straight to the top). Folders are
   expressed in the name as a path (`Work/Meetings/Standup`): the timer **displays
   as its leaf** ("Standup") but is **stored as the full path**. Browsing always
   returns to the root on the next pickup after the app is backgrounded or the
@@ -70,8 +80,10 @@ timer to switch to it, and export your history as CSV to your laptop.
   or root timer's color on the root Edit screen, or change a folder's color from
   inside it; the buttons, header band, and history blocks all show it — solid
   while running, a soft tint when idle.
-- **Search** — a global search bar matches the full path (folder or leaf), so you
-  can start any timer quickly from anywhere, with its folder shown for context.
+- **Search** — the search field in the middle of the top bar matches the full
+  path (folder or leaf), so you can start any timer quickly from anywhere, with
+  its folder shown for context. Results use the same paged grid; **back** leaves
+  the search.
 - **Edit** — scoped to the folder you're browsing: it lists that folder's
   immediate children and lets you **reorder them**, with **folders as first-class
   draggable items** — a folder sits wherever you drag it among the timers, rather
@@ -140,9 +152,9 @@ Timecard/
 │   ├── HistoryView.swift      #   Calendar-style day-timeline history screen
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
-│   ├── StopButton.swift       #   Fixed "Stop current timer" control
+│   ├── PagedGrid.swift        #   Home's three-column, non-scrolling grid + back/home/more row
 │   ├── EditTimersView.swift   #   Folder-scoped add / reorder / rename sheet
-│   ├── AdaptiveGrid.swift     #   Eager equal-column grid for the timer buttons
+│   ├── AdaptiveGrid.swift     #   Eager equal-column grid for the Change Timer picker
 │   ├── RestoreFromBackup.swift#   Pick → confirm → replace-all restore flow
 │   ├── LoadFailureView.swift  #   Shown while the data file can't be read
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
@@ -251,8 +263,8 @@ Each completed run is one row of `Timecard-Runs.csv`. Columns:
 Use `timer_id` as the key when analyzing on your laptop: it stays constant even
 if a timer is renamed or moved between folders, while `timer_name` is the path at
 the moment each run was recorded. Only **completed** runs are exported — a timer
-still running has no stop time. Stop (or switch) the timer before exporting to
-include the latest run.
+still running has no stop time. Switch timers before exporting to include the
+latest run.
 
 ## Location tracking
 

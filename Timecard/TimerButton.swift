@@ -19,6 +19,9 @@ struct TimerButton: View {
     /// A subtitle shown under the name (e.g. "Tap to assign" in the
     /// reassignment picker). Idle timers otherwise show none.
     var subtitleOverride: String? = nil
+    /// The small form used in the Home grid (three to a row): smaller type, no
+    /// "running" subtitle, and it fills whatever cell it is given.
+    var isCompact: Bool = false
     /// Invoked on tap; the caller starts/restarts this timer.
     let action: () -> Void
 
@@ -32,8 +35,10 @@ struct TimerButton: View {
     /// The line under the name: the override, else a restart hint while
     /// running, else nothing.
     private var subtitle: String? {
-        subtitleOverride ?? (isActive ? "Running · tap to restart" : nil)
+        subtitleOverride ?? (isActive && !isCompact ? "Running · tap to restart" : nil)
     }
+
+    private var cornerRadius: CGFloat { isCompact ? 12 : 14 }
 
     /// Folder path rendered as a breadcrumb, e.g. "Work › Meetings".
     private var folderBreadcrumb: String {
@@ -42,7 +47,7 @@ struct TimerButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: isCompact ? 1 : 4) {
                 if showsFolderPath && !timer.folderComponents.isEmpty {
                     Text(folderBreadcrumb)
                         .font(.caption2)
@@ -52,9 +57,10 @@ struct TimerButton: View {
                 // Show only the leaf name; folders live in the breadcrumb above
                 // (or in the surrounding navigation when browsing).
                 Text(timer.displayName)
-                    .font(.headline)
+                    .font(isCompact ? .subheadline.weight(.semibold) : .headline)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .minimumScaleFactor(isCompact ? 0.75 : 1)
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption2)
@@ -63,18 +69,19 @@ struct TimerButton: View {
             }
             // Padding sits inside the 72pt minimum so a one-line timer is
             // exactly as tall as a FolderCell; longer content still grows.
-            .padding(.vertical, 8)
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 72)
+            .padding(.vertical, isCompact ? 2 : 8)
+            .padding(.horizontal, isCompact ? 4 : 6)
+            .frame(maxWidth: .infinity, minHeight: isCompact ? nil : 72, maxHeight: isCompact ? .infinity : nil)
             // Running timer: solid color. Idle: a light tint of the same color
             // so each timer's color is visible in both states.
             .background(isActive ? color : color.opacity(0.18))
             .foregroundStyle(isActive ? activeForeground : Color.primary)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(color.opacity(isActive ? 1 : 0.5), lineWidth: isActive ? 2 : 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(timer.name)
@@ -90,31 +97,36 @@ struct FolderCell: View {
     let name: String
     /// The color of the timers inside, resolved by the caller.
     let folderColor: TimerColor
+    /// The small form used in the Home grid; see ``TimerButton/isCompact``.
+    var isCompact: Bool = false
     let action: () -> Void
     var onRename: (() -> Void)?
 
     private var color: Color { Color(folderColor) }
+    private var cornerRadius: CGFloat { isCompact ? 12 : 14 }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: isCompact ? 2 : 12) {
                 Text(name)
-                    .font(.headline)
+                    .font(isCompact ? .subheadline.weight(.semibold) : .headline)
                     .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+                    .lineLimit(isCompact ? 2 : 1)
+                    .minimumScaleFactor(isCompact ? 0.75 : 1)
+                Spacer(minLength: isCompact ? 0 : 4)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, isCompact ? 8 : 14)
+            .frame(maxWidth: .infinity, minHeight: isCompact ? nil : 72, maxHeight: isCompact ? .infinity : nil)
             .background(color.opacity(0.18))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(color.opacity(0.5), lineWidth: 1)
             )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
