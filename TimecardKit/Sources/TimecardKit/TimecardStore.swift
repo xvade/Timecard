@@ -310,6 +310,10 @@ public final class TimecardStore: ObservableObject {
     ///
     /// Paths are unique: if a timer already exists at this path, nothing is added
     /// (or recolored) and that existing timer is returned instead.
+    ///
+    /// Nothing can be added by path inside an "and" node (see
+    /// ``pathRunsThroughAndNode(_:)``; check ``canAddTimer(named:)`` first): the
+    /// timer returned then is not stored.
     @discardableResult
     public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
         let path = TimerPath(name)
@@ -317,6 +321,9 @@ public final class TimecardStore: ObservableObject {
         let resolvedName = labels.joined(separator: TimerPath.separator)
         if let existing = data.timers.first(where: { $0.name == resolvedName }) {
             return existing
+        }
+        guard !pathRunsThroughAndNode(resolvedName) else {
+            return TimerDefinition(name: resolvedName, createdAt: now())
         }
         let leaf = TimerNode(label: labels[labels.count - 1], kind: .leaf, createdAt: now())
         var tree = data.tree
@@ -350,9 +357,12 @@ public final class TimecardStore: ObservableObject {
         return data.tree.group(atLabels: folder) != nil
     }
 
-    /// Whether `name`'s path passes through an "and" node, where a timer can't
-    /// be added by path: what sits under an "and" node are its choices.
-    private func pathRunsThroughAnd(_ name: String) -> Bool {
+    /// Whether `name`'s path passes through an "and" node. Nothing can be added
+    /// or moved there by path: what sits under an "and" node are its lists and
+    /// their options, and one more of either changes what a complete pick is
+    /// for every timer already made through it. They are edited as nodes
+    /// (``addNode(label:kind:under:)``) instead.
+    public func pathRunsThroughAndNode(_ name: String) -> Bool {
         var labels = TimerPath(name).components
         while !labels.isEmpty {
             if let group = data.tree.group(atLabels: labels),
@@ -371,7 +381,7 @@ public final class TimecardStore: ObservableObject {
     /// beside the `Work` folder.
     public func canAddTimer(named name: String) -> Bool {
         !TimerPath(name).isEmpty && !timerExists(atPath: name) && !folderExists(atPath: name)
-            && !pathRunsThroughAnd(name)
+            && !pathRunsThroughAndNode(name)
     }
 
     /// Replaces the entire state with a restored backup snapshot and persists
@@ -451,12 +461,13 @@ public final class TimecardStore: ObservableObject {
     ///
     /// Paths are unique: a rename onto another timer's path is ignored. Only a
     /// plain timer can be renamed this way; one made through an "and" node is
-    /// named by the choices it is made of. Returns whether the timer now has the
-    /// requested name.
+    /// named by the choices it is made of, and no timer can be moved into an
+    /// "and" node by path. Returns whether the timer now has the requested name.
     @discardableResult
     public func renameTimer(_ id: UUID, to name: String) -> Bool {
         let path = TimerPath(name)
         guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
+              !pathRunsThroughAndNode(name),
               let old = data.timers.first(where: { $0.id == id }),
               let lineage = data.tree.lineage(of: id), lineage.last?.kind == .leaf else { return false }
         let labels = path.components
@@ -500,7 +511,9 @@ public final class TimecardStore: ObservableObject {
     ///
     /// Paths are unique: if any re-pathed timer would land on the path of a timer
     /// outside the folder (e.g. merging into an existing folder with a same-named
-    /// timer), nothing is renamed. Returns whether the rename happened.
+    /// timer), nothing is renamed. Nor can a folder be moved or merged into an
+    /// "and" node this way (a plain rename of one of its lists is fine).
+    /// Returns whether the rename happened.
     @discardableResult
     public func renameFolder(_ folderPath: [String], to newName: String) -> Bool {
         let oldFolder = TimerPath(components: folderPath).components
@@ -535,7 +548,8 @@ public final class TimecardStore: ObservableObject {
             tree.update(node.id) { $0.label = finalLabel }
         } else {
             // Moving deeper, or onto a folder that already exists (a merge).
-            guard let removed = tree.remove(node.id) else { return false }
+            guard !pathRunsThroughAndNode(newFolder.joined(separator: TimerPath.separator)),
+                  let removed = tree.remove(node.id) else { return false }
             var moved = removed.node
             moved.label = finalLabel
             let targetParent = tree.ensureGroups(

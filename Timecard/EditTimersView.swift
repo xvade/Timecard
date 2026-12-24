@@ -74,6 +74,9 @@ private struct EditNodePage: View {
     @State private var groupToDelete: TimerNode?
     /// A change of kind that would make timers disappear, waiting for confirmation.
     @State private var pendingKind: TimerNode.Kind?
+    /// Whether adding a list is waiting for confirmation (it changes what a
+    /// complete pick is for the timers already made).
+    @State private var isConfirmingNewList = false
 
     // MARK: What this page is about
 
@@ -131,7 +134,17 @@ private struct EditNodePage: View {
             Button("Delete", role: .destructive) { store.removeNode(group.id) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Everything in it goes too. Time already recorded stays in History.")
+            Text("Everything in it goes too. "
+                 + (isAnd && !timersHere.isEmpty
+                    ? "With one list fewer, the \(timersHere.count) timer(s) made through “\(node?.label ?? "")” no longer match and go away. "
+                    : "")
+                 + "Time already recorded stays in History.")
+        }
+        .alert("Add Another List?", isPresented: $isConfirmingNewList) {
+            Button("Add List") { addGroup(confirmed: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("With one more list to pick from, the \(timersHere.count) timer(s) already made through “\(node?.label ?? "")” no longer match and go away (removing the list brings them back). Time already recorded stays in History.")
         }
         .alert(
             pendingKind == .and ? "Make the Timers Options?" : "Go Back to Picking One?",
@@ -300,7 +313,15 @@ private struct EditNodePage: View {
                 timer: timer,
                 color: store.color(for: timer),
                 onRename: { store.renameTimer(timer.id, to: $0) },
-                isTaken: { store.timerExists(atPath: $0, excluding: timer.id) },
+                problem: { name in
+                    if store.timerExists(atPath: name, excluding: timer.id) {
+                        return "Another timer already has this name."
+                    }
+                    if store.pathRunsThroughAndNode(name) {
+                        return "A timer can't be moved into a “pick one from each” folder by name."
+                    }
+                    return nil
+                },
                 // A root timer owns its color (keyed by its name); a foldered one
                 // inherits and isn't editable here.
                 onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(timer.name, to: $0) } : nil
@@ -314,7 +335,13 @@ private struct EditNodePage: View {
         let swiped = offsets.filter { children.indices.contains($0) }.map { children[$0] }
         for child in swiped {
             if child.isGroup {
-                if child.children.isEmpty { store.removeNode(child.id) } else { groupToDelete = child }
+                // An empty folder goes at once; otherwise, or when it is a list
+                // that timers were made through, ask first.
+                if child.children.isEmpty, !(isAnd && !timersHere.isEmpty) {
+                    store.removeNode(child.id)
+                } else {
+                    groupToDelete = child
+                }
             } else if isInsideAnd {
                 store.removeNode(child.id)
             } else {
@@ -413,8 +440,8 @@ private struct EditNodePage: View {
             HStack {
                 TextField(placeholder, text: $newGroupName)
                     .autocorrectionDisabled()
-                    .onSubmit(addGroup)
-                Button(button, action: addGroup)
+                    .onSubmit { addGroup() }
+                Button(button) { addGroup() }
                     .disabled(!store.canUseLabel(newGroupName, forGroup: true, under: nodeID))
             }
         } header: {
@@ -424,7 +451,15 @@ private struct EditNodePage: View {
         }
     }
 
-    private func addGroup() {
+    /// Adds a folder (or, under a "pick one from each" folder, a list). A new
+    /// list changes what a complete pick is, so if timers have already been made
+    /// through this folder it asks first.
+    private func addGroup(confirmed: Bool = false) {
+        guard store.canUseLabel(newGroupName, forGroup: true, under: nodeID) else { return }
+        if isAnd, !timersHere.isEmpty, !confirmed {
+            isConfirmingNewList = true
+            return
+        }
         if store.addNode(label: newGroupName, kind: .or, under: nodeID) != nil {
             newGroupName = ""
         }
@@ -557,8 +592,9 @@ private struct TimerEditRow: View {
     let timer: TimerDefinition
     let color: TimerColor
     let onRename: (String) -> Void
-    /// Whether a name belongs to some *other* timer.
-    let isTaken: (String) -> Bool
+    /// Why a name can't be used (it belongs to another timer, or it leads into
+    /// a "pick one from each" folder), or nil if it can.
+    let problem: (String) -> String?
     var onRecolor: ((TimerColor) -> Void)?
 
     @State private var name: String
@@ -568,13 +604,13 @@ private struct TimerEditRow: View {
         timer: TimerDefinition,
         color: TimerColor,
         onRename: @escaping (String) -> Void,
-        isTaken: @escaping (String) -> Bool,
+        problem: @escaping (String) -> String?,
         onRecolor: ((TimerColor) -> Void)?
     ) {
         self.timer = timer
         self.color = color
         self.onRename = onRename
-        self.isTaken = isTaken
+        self.problem = problem
         self.onRecolor = onRecolor
         _name = State(initialValue: timer.name)
     }
@@ -589,8 +625,8 @@ private struct TimerEditRow: View {
                     .onChange(of: name) { _, newValue in
                         onRename(newValue)
                     }
-                if isTaken(name) {
-                    Text("Another timer already has this name.")
+                if let problem = problem(name) {
+                    Text(problem)
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -598,7 +634,7 @@ private struct TimerEditRow: View {
         }
         // Don't leave the field showing a name the store refused.
         .onChange(of: isFocused) { _, focused in
-            if !focused, isTaken(name) { name = timer.name }
+            if !focused, problem(name) != nil { name = timer.name }
         }
         .accessibilityIdentifier("edit-timer-\(timer.displayName)")
     }

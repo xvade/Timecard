@@ -143,6 +143,43 @@ final class AndTreeUITests: XCTestCase {
         add(screenshot(app, name: "edit-and-node"))
     }
 
+    /// Another list changes what a complete pick is, so adding one to a folder
+    /// that already has timers asks first.
+    func testAddingAListToAFolderWithTimersAsksFirst() throws {
+        let app = launchOnHome()
+        element(app, "folder-School").tap()
+        element(app, "choice-CSE 312").tap()
+        element(app, "choice-exam").tap()
+        XCTAssertTrue(element(app, "running-timer-path").waitForExistence(timeout: 3))
+
+        app.buttons["Edit"].tap()
+        let school = element(app, "edit-folder-School").firstMatch
+        XCTAssertTrue(school.waitForExistence(timeout: 3))
+        school.tap()
+        XCTAssertTrue(element(app, "edit-made-exam").waitForExistence(timeout: 3))
+
+        let field = app.textFields["List name"]
+        if !field.exists || !field.isHittable { app.swipeUp() }
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("place")
+        app.buttons["Add List"].firstMatch.tap()
+
+        let alert = app.alerts["Add Another List?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3), "it asks before the made timers stop matching")
+        add(screenshot(app, name: "edit-add-list-confirm"))
+        alert.buttons["Cancel"].tap()
+        XCTAssertFalse(element(app, "edit-folder-place").exists, "cancelling adds nothing")
+
+        app.buttons["Add List"].firstMatch.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["Add List"].tap()
+        XCTAssertTrue(element(app, "edit-folder-place").firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(element(app, "edit-made-exam").exists, "a two-pick timer no longer matches three lists")
+        app.buttons["Done"].tap()
+        XCTAssertFalse(element(app, "running-timer-path").exists, "its timer was stopped (and recorded)")
+    }
+
     /// A folder of folders becomes "pick one from each" and keeps its timers.
     func testTurningAFolderOfFoldersIntoAnAndNode() throws {
         let app = launchOnHome()
