@@ -6,7 +6,7 @@ Order of work: bug fixes, then things to change, then features to add.
 ticked: the bug fixes, the things to change, the features, and the review findings. Each open box
 below is a check that needs the phone. Two of them repeat further down, under the bug they belong
 to (the data-file loss, and the single-timer folder, whose fix has passing tests but whose cause was
-never seen on screen here). Still unexplained: what "minmax" referred to.
+never seen on screen here).
 
 ## To try on the phone (nothing here could be checked in the simulator VM)
 
@@ -36,7 +36,9 @@ first pass had been made against the older `main`.
       2. A tap on blank History fills the whole gap around it, however long, with the timer of the run after the gap (since a0b73a6; the run before it when nothing follows). Such a run starts exactly where the previous run ends and ends exactly where the next begins.
       3. Reopening the app re-read the data file (since ce4aab6). If an earlier save had failed, which nothing showed, the file still held the deleted run and reopening put it back. Closed now: a failed save is shown, and the re-read is skipped while one is outstanding.
     - The restore confirmation names a timer that will resume.
-    - Nothing in the code is called "minmax". The nearest things are the `min`/`max` clamps on dragging a run's start or end; none of them can lengthen a run past its neighbors. Still unknown what it refers to.
+    - Nothing in the code, in any commit message or in any past diff is called "minmax". The nearest things are the `min`/`max` clamps on dragging a run's start or end; none of them can lengthen a run past its neighbors.
+        - your answer (2026-12-24): you don't remember what it referred to; dropped.
+    - Found later in `Toggl Import/`, not acted on (your answer: leave the scripts): "admin" is the Toggl tag `school-admin`, so the run is a `school/admin` run and may have come in with the import. A Toggl entry left running is imported at its full length, and every restore of `Timecard-Restore.json` brings it back after it was deleted in the app. `make_backup.py` also merges the Toggl runs with the app's runs without checking that they overlap, and leaves out a running timer. Not checked against your data, which is not in this VM.
 - [x] why does the app lose track of the data file sometimes?
     - Cause of the loss: any failed read of `timecard.json` started the app empty, and the next save wrote that emptiness over the real file and both backups.
     - Likely trigger, from reading the code (it can't be staged in the simulator, which doesn't encrypt files): since 01879f4 background location relaunches the app after a phone restart, and since ce4aab6 a Shortcut can too, both possibly before the first unlock, when the file can't be read yet. The app then sat in memory empty; opening it saved (on leaving the background) and only then re-read the file.
