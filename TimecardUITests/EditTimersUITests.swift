@@ -56,6 +56,106 @@ final class EditTimersUITests: XCTestCase {
         add(screenshot(app, name: "edit-inside-folder"))
     }
 
+    /// Adding a timer at a path that already exists is blocked with a message;
+    /// the same leaf in a new path is fine.
+    func testAddingDuplicatePathIsBlocked() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let work = app.descendants(matching: .any)["folder-Work"]
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.buttons["Edit"].tap()
+
+        // The add field is pre-filled with "Work/"; "Work/Focus" already exists.
+        let field = app.textFields["Name or Folder/Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("Focus")
+
+        let addButton = app.buttons["Add"]
+        XCTAssertFalse(addButton.isEnabled, "Add is disabled for an existing path")
+        XCTAssertTrue(app.staticTexts["A timer named “Work/Focus” already exists."].exists)
+        add(screenshot(app, name: "edit-duplicate-blocked"))
+
+        field.typeText(" 2")
+        XCTAssertTrue(addButton.isEnabled, "a new path can be added")
+    }
+
+    /// Adding a nested path creates only that timer — not one per parent folder.
+    func testAddingNestedPathCreatesOnlyTheLeafTimer() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+
+        let field = app.textFields["Name or Folder/Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        field.typeText("Foo/Bar/Baz")
+        app.buttons["Add"].tap()
+        add(screenshot(app, name: "edit-after-nested-add"))
+
+        XCTAssertTrue(app.descendants(matching: .any)["edit-folder-Foo"].waitForExistence(timeout: 3),
+                      "the new path shows up as a Foo folder")
+        XCTAssertFalse(app.descendants(matching: .any)["edit-timer-Foo"].exists,
+                       "no stray timer named after the parent folder")
+
+        app.buttons["Done"].tap()
+        let foo = app.descendants(matching: .any)["folder-Foo"]
+        XCTAssertTrue(foo.waitForExistence(timeout: 3))
+        foo.tap()
+        let bar = app.descendants(matching: .any)["folder-Bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["timer-Bar"].exists,
+                       "no stray Foo/Bar timer")
+        bar.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["timer-Baz"].waitForExistence(timeout: 3))
+        add(screenshot(app, name: "home-inside-foo-bar"))
+    }
+
+    /// Adding inside a folder (where the field is pre-filled with "Work/") creates
+    /// only the new timer — never a stray "Work" timer from the leftover prefix.
+    func testAddingInsideFolderDoesNotCreateParentTimer() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launch()
+        app.swipeRight()    // History → Home
+
+        let work = app.descendants(matching: .any)["folder-Work"]
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+        app.buttons["Edit"].tap()
+
+        let field = app.textFields["Name or Folder/Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        // The field is pre-filled with just "Work/" — Add must not accept that
+        // (it would normalize to a root timer named "Work").
+        XCTAssertEqual(field.value as? String, "Work/")
+        if app.buttons["Add"].isEnabled { app.buttons["Add"].tap() }
+        field.tap()
+        field.typeText("Bar")
+        app.buttons["Add"].tap()
+        field.tap()
+        field.typeText("Baz\n")     // submit with Return too
+        XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Bar"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["edit-timer-Baz"].exists)
+        add(screenshot(app, name: "edit-work-after-adds"))
+
+        app.buttons["Done"].tap()
+        app.buttons["Home"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["folder-Work"].waitForExistence(timeout: 3))
+        add(screenshot(app, name: "home-root-after-adds"))
+        XCTAssertFalse(app.descendants(matching: .any)["timer-Work"].exists,
+                       "adding inside Work must not create a root \"Work\" timer")
+    }
+
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

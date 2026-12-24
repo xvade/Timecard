@@ -19,19 +19,13 @@ struct TimecardApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // UI tests launch with deterministic, in-memory data (no disk, no
-        // backups) so gesture tests like history pinch-zoom are reproducible.
-        if UITestSupport.isRunning {
-            _store = StateObject(wrappedValue: TimecardStore(storage: UITestSupport.launchStorage()))
-        } else {
-            _store = StateObject(wrappedValue: TimecardStore(
-                storage: FileTimecardStorage.documentsStore(),
-                backupWriter: CompositeBackupWriter([
-                    CSVFileBackupWriter.documentsBackup(),
-                    JSONFileBackupWriter.documentsBackup(),
-                ])
-            ))
-        }
+        // One store for the app and its App Intents alike (see ``AppStore``), so
+        // a timer started from Shortcuts and one started in the UI act on the
+        // same in-memory state.
+        _store = StateObject(wrappedValue: AppStore.shared)
+        // Resume background location tracking on every launch, including a
+        // background relaunch triggered by significant-change monitoring.
+        LocationTracker.shared.start()
     }
 
     var body: some Scene {
@@ -43,31 +37,38 @@ struct TimecardApp: App {
                 // restoring data.
                 .task { store.backupNow() }
                 // The data file can be unreadable at launch simply because the
-                // device hasn't been unlocked since it restarted; retry as soon
-                // as protected files become available.
+                // device hasn't been unlocked since it restarted (location
+                // updates and Shortcuts can start the app that early); retry as
+                // soon as protected files become available.
                 .onReceive(NotificationCenter.default.publisher(
                     for: UIApplication.protectedDataDidBecomeAvailableNotification
                 )) { _ in
-                    retryLoadIfNeeded()
+                    if store.loadError != nil { refreshFromDisk() }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                retryLoadIfNeeded()
+                // Returning to the foreground: read the data if it couldn't be
+                // read earlier, and pick up anything an App Intent may have
+                // written to disk while this process was suspended.
+                refreshFromDisk()
+                // Keep the "time since last mood" Lock Screen banner up; iOS
+                // only lets the app (re)start it while in the foreground.
+                MoodActivityController.refresh()
             } else {
-                // Persist whenever we leave the foreground (backgrounded or about
-                // to be suspended/terminated) so the latest state is always on
-                // disk. (A store that never loaded saves nothing.)
+                // Leaving the foreground (backgrounded or about to be
+                // suspended/terminated): flush the latest state to disk. (A
+                // store that never loaded saves nothing.)
                 store.autosave()
             }
         }
     }
 
-    /// If the data couldn't be read earlier, tries again; on success also
+    /// Re-reads the data file. If it couldn't be read before and now can, also
     /// refreshes the backups, which the launch-time refresh had to skip.
-    private func retryLoadIfNeeded() {
-        guard store.loadError != nil else { return }
-        if store.reload() {
+    private func refreshFromDisk() {
+        let wasNotLoaded = store.loadError != nil
+        if store.reload(), wasNotLoaded {
             store.backupNow()
         }
     }

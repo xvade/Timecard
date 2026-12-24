@@ -111,16 +111,37 @@ public struct TimeEntry: Identifiable, Codable, Equatable, Hashable {
 /// the app being backgrounded or terminated: on relaunch the elapsed time is
 /// simply recomputed from `startedAt`, so the timer appears to keep running.
 public struct ActiveRun: Codable, Equatable {
-    public let timerID: UUID
+    /// Stable identity for the in-progress run, so it can be selected and edited
+    /// on the history timeline just like a completed entry. Not a ``TimeEntry``
+    /// id — the run isn't recorded until it stops.
+    public let id: UUID
+    /// The timer this run belongs to. Mutable so the run can be reassigned to a
+    /// different timer while editing it in history.
+    public var timerID: UUID
     /// Snapshot of the timer's name; updated if the running timer is renamed so
     /// the header reflects the change immediately.
     public var timerName: String
-    public let startedAt: Date
+    /// Mutable so the start can be corrected by dragging it on the history
+    /// timeline (only the start is editable; the end is always "now").
+    public var startedAt: Date
 
-    public init(timerID: UUID, timerName: String, startedAt: Date) {
+    public init(id: UUID = UUID(), timerID: UUID, timerName: String, startedAt: Date) {
+        self.id = id
         self.timerID = timerID
         self.timerName = timerName
         self.startedAt = startedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, timerID, timerName, startedAt }
+
+    /// Tolerant decode: an `id` is minted for runs persisted before the field
+    /// existed, so an in-progress run saved by an older build still loads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        timerID = try c.decode(UUID.self, forKey: .timerID)
+        timerName = try c.decode(String.self, forKey: .timerName)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
     }
 
     /// Seconds elapsed since the run started, as of `date` (defaults to now).

@@ -2,25 +2,28 @@ import Combine
 import SwiftUI
 import TimecardKit
 
-/// Root container: two horizontally-paged screens. Page 0 is ``HomeView``;
-/// swiping left reveals ``HistoryView`` (page 1), and swiping right returns to
-/// Home. Implemented with a page-style `TabView` so the gesture and bounds are
-/// the standard system behavior.
+/// Root container: three horizontally-paged screens, Mood ⟷ Home ⟷ History.
+/// The app opens on ``HomeView``; swiping right reveals ``MoodView`` and
+/// swiping left reveals ``HistoryView``. Implemented with a page-style `TabView`
+/// so the gesture and bounds are the standard system behavior.
 ///
-/// While the app's data can't be read, neither is shown: ``LoadFailureView``
+/// While the app's data can't be read, none of them is shown: ``LoadFailureView``
 /// takes their place, so there is no empty-looking app to start using.
 struct ContentView: View {
+    private enum Page { case mood, home, history }
+
     @EnvironmentObject private var store: TimecardStore
-    /// 0 = Home, 1 = History. UI tests start on History to exercise its gestures.
-    @State private var page = UITestSupport.isRunning ? 1 : 0
+    /// UI tests start on History to exercise its gestures.
+    @State private var page: Page = UITestSupport.isRunning ? .history : .home
 
     var body: some View {
         if let error = store.loadError {
             LoadFailureView(error: error)
         } else {
             TabView(selection: $page) {
-                HomeView().tag(0)
-                HistoryView().tag(1)
+                MoodView(isCurrentPage: page == .mood).tag(Page.mood)
+                HomeView().tag(Page.home)
+                HistoryView().tag(Page.history)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
@@ -34,14 +37,19 @@ struct ContentView: View {
 /// 2. A grid of user-defined timer buttons (empty to start with).
 /// 3. A fixed ``StopButton`` that ends the current run (not user-editable).
 ///
-/// The toolbar hosts **Edit** (manage timers) and **Export** (share a CSV).
+/// The toolbar hosts **Edit** (manage timers) and a **Data** menu (export,
+/// back up / restore, Settings).
 struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
+    /// Background location recording; its log goes into the export, and Settings.
+    private let locationTracker = LocationTracker.shared
     /// Foreground/background transitions, used to reset browsing to the root.
     @Environment(\.scenePhase) private var scenePhase
 
     /// Presents the timer-management sheet.
     @State private var isEditing = false
+    /// Presents the Settings sheet.
+    @State private var isShowingSettings = false
     /// The staged CSV file to share, if any. Non-nil drives the share sheet.
     @State private var exportDocument: ExportDocument?
     /// Drives the "backup saved" confirmation after a manual backup.
@@ -55,6 +63,8 @@ struct HomeView: View {
     @State private var renamingFolder: [String]?
     /// Working text for the folder-rename alert.
     @State private var renameFolderText = ""
+    /// Set when a folder rename was refused because it would duplicate a path.
+    @State private var renameFolderConflict: String?
     /// Starts the restore-from-backup flow (file picker, then confirmation).
     @State private var isImportingBackup = false
     /// A failed manual backup or export to tell the user about.
@@ -117,10 +127,8 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(action: prepareExport) {
-                            Label("Share CSV…", systemImage: "square.and.arrow.up")
+                            Label("Export…", systemImage: "square.and.arrow.up")
                         }
-                        // Nothing to share until a run has completed.
-                        .disabled(store.entries.isEmpty)
 
                         Button(action: backUpNow) {
                             Label("Back Up Now", systemImage: "externaldrive.fill.badge.timemachine")
@@ -135,6 +143,14 @@ struct HomeView: View {
                         } label: {
                             Label("Restore from Backup…", systemImage: "arrow.down.doc")
                         }
+
+                        Divider()
+
+                        Button {
+                            isShowingSettings = true
+                        } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
                     } label: {
                         Label("Data", systemImage: "ellipsis.circle")
                     }
@@ -145,6 +161,9 @@ struct HomeView: View {
                 // pre-seeds new timers into exactly this folder.
                 EditTimersView(folder: browsePath)
                     .environmentObject(store)
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView(tracker: locationTracker)
             }
             .sheet(item: $exportDocument) { document in
                 ShareSheet(items: [document.url])
@@ -169,13 +188,21 @@ struct HomeView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     if let folder = renamingFolder {
-                        store.renameFolder(folder, to: renameFolderText)
-                        // Stay in sync if we're browsing inside the renamed folder.
-                        syncBrowsePathAfterRename(folder, to: renameFolderText)
+                        if store.renameFolder(folder, to: renameFolderText) {
+                            // Stay in sync if we're browsing inside the renamed folder.
+                            syncBrowsePathAfterRename(folder, to: renameFolderText)
+                        } else if !TimerPath(renameFolderText).isEmpty {
+                            renameFolderConflict = renameFolderText
+                        }
                     }
                 }
             } message: {
                 Text("Renames the folder and every timer inside it.")
+            }
+            .alert("Couldn't Rename Folder", isPresented: renameFolderConflictBinding) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("A timer with the same name already exists in “\(renameFolderConflict ?? "")”, so renaming would create a duplicate.")
             }
             .onReceive(autosaveTimer) { _ in
                 if store.isRunning { store.autosave() }
@@ -259,13 +286,8 @@ struct HomeView: View {
         return Group {
             if contents.isEmpty {
                 // Can happen if the folder's last timer was just deleted.
-                VStack(spacing: 12) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
-                    Text("This folder is empty")
-                        .font(.headline)
-                }
+                Text("This folder is empty")
+                    .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 64)
             } else {
@@ -276,7 +298,7 @@ struct HomeView: View {
                             let childPath = browsePath + [name]
                             FolderCell(
                                 name: name,
-                                itemCount: childItemCount(of: childPath),
+                                folderColor: store.color(forPath: childPath.joined(separator: "/")),
                                 action: { browsePath = childPath },
                                 onRename: { beginRenamingFolder(childPath) }
                             )
@@ -332,11 +354,6 @@ struct HomeView: View {
         }
     }
 
-    /// Number of immediate items in a folder, for the folder cell's subtitle.
-    private func childItemCount(of folder: [String]) -> Int {
-        store.contents(ofFolder: folder).items.count
-    }
-
     /// Opens the rename-folder alert seeded with the folder's current name.
     private func beginRenamingFolder(_ folder: [String]) {
         renamingFolder = folder
@@ -371,6 +388,14 @@ struct HomeView: View {
         }
     }
 
+    /// Presents the duplicate-name error after a refused folder rename.
+    private var renameFolderConflictBinding: Binding<Bool> {
+        Binding(
+            get: { renameFolderConflict != nil },
+            set: { if !$0 { renameFolderConflict = nil } }
+        )
+    }
+
     /// Presents the folder-rename alert while a folder is staged for renaming.
     private var renameFolderBinding: Binding<Bool> {
         Binding(
@@ -379,14 +404,20 @@ struct HomeView: View {
         )
     }
 
-    /// Writes the current entries to a timestamped CSV in the temp directory and
-    /// triggers the system share sheet (AirDrop, Messages, Save to Files, …).
+    /// Writes a timestamped folder holding all three CSVs (runs, locations,
+    /// moods) to the temp directory and opens the share sheet with it (AirDrop
+    /// to a Mac, Save to Files, …).
     private func prepareExport() {
-        let filename = "Timecard-\(Self.fileTimestamp.string(from: Date())).csv"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        let name = "Timecard-Export-\(Self.fileTimestamp.string(from: Date()))"
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         do {
-            try CSVExporter.write(entries: store.entries, to: url)
-            exportDocument = ExportDocument(url: url)
+            try DataExport.writeFolder(
+                at: folder,
+                entries: store.entries,
+                locations: locationTracker.log,
+                moods: .shared
+            )
+            exportDocument = ExportDocument(url: folder)
         } catch {
             // The underlying data is untouched; just say the export didn't happen.
             failure = Failure(title: "Export Failed", message: error.localizedDescription)

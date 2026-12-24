@@ -66,14 +66,31 @@ public struct TimelineRun: Identifiable, Equatable {
 /// Pure functions that arrange runs onto day timelines. Kept in the kit (no UI)
 /// so the clipping/midnight rules are unit-tested independently of the views.
 public enum HistoryLayout {
+    /// The shortest an in-progress run is allowed to appear on the timeline. A
+    /// run under a minute old would otherwise draw as a sliver too small to tap;
+    /// its displayed end is pushed out so it renders as at least this long,
+    /// keeping the running block easy to select. Purely visual — the recorded
+    /// duration on stop is unaffected.
+    public static let minimumInProgressDisplayDuration: TimeInterval = 60
+
+    /// The end an in-progress run should be drawn to: `now`, but never less than
+    /// ``minimumInProgressDisplayDuration`` after it started.
+    private static func displayEnd(
+        forRunStartedAt start: Date, now: Date, minimum: TimeInterval
+    ) -> Date {
+        max(now, start.addingTimeInterval(minimum))
+    }
+
     /// The ``DayEvent``s that fall on the day beginning at `dayStart` (a local
     /// midnight), built from completed `entries` plus an optional in-progress
-    /// `activeRun` (treated as ending at `now`). Results are clipped to the day
-    /// and sorted by start time.
+    /// `activeRun`. The live run is treated as ending at `now`, but never drawn
+    /// shorter than `minimumInProgressDuration` (so a just-started timer stays
+    /// tappable). Results are clipped to the day and sorted by start time.
     public static func events(
         from entries: [TimeEntry],
         activeRun: ActiveRun? = nil,
         now: Date = Date(),
+        minimumInProgressDuration: TimeInterval = minimumInProgressDisplayDuration,
         onDayStarting dayStart: Date,
         calendar: Calendar = .current
     ) -> [DayEvent] {
@@ -85,9 +102,10 @@ public enum HistoryLayout {
             Run(id: $0.id.uuidString, entryID: $0.id, timerID: $0.timerID, name: $0.timerName,
                 start: $0.startedAt, stop: $0.stoppedAt, inProgress: false)
         }
-        if let run = activeRun, now > run.startedAt {
+        if let run = activeRun {
+            let stop = displayEnd(forRunStartedAt: run.startedAt, now: now, minimum: minimumInProgressDuration)
             runs.append(Run(id: "active-\(run.timerID.uuidString)", entryID: nil, timerID: run.timerID,
-                            name: run.timerName, start: run.startedAt, stop: now, inProgress: true))
+                            name: run.timerName, start: run.startedAt, stop: stop, inProgress: true))
         }
 
         var result: [DayEvent] = []
@@ -113,7 +131,8 @@ public enum HistoryLayout {
     }
 
     /// Whole runs placed on the continuous timeline: completed `entries` plus an
-    /// optional in-progress `activeRun` (which ends at `now`). Unlike
+    /// optional in-progress `activeRun` (which ends at `now`, but is never drawn
+    /// shorter than `minimumInProgressDuration` so it stays tappable). Unlike
     /// ``events(from:activeRun:now:onDayStarting:calendar:)`` nothing is split at
     /// midnight, so a run that crosses a day boundary is one ``TimelineRun`` that
     /// carries the boundaries it crosses (for drawing a line across the block).
@@ -125,6 +144,7 @@ public enum HistoryLayout {
         from entries: [TimeEntry],
         activeRun: ActiveRun? = nil,
         now: Date = Date(),
+        minimumInProgressDuration: TimeInterval = minimumInProgressDisplayDuration,
         notBefore: Date? = nil,
         calendar: Calendar = .current
     ) -> [TimelineRun] {
@@ -133,9 +153,10 @@ public enum HistoryLayout {
             Run(id: $0.id.uuidString, entryID: $0.id, timerID: $0.timerID, name: $0.timerName,
                 start: $0.startedAt, stop: $0.stoppedAt, inProgress: false)
         }
-        if let run = activeRun, now > run.startedAt {
+        if let run = activeRun {
+            let stop = displayEnd(forRunStartedAt: run.startedAt, now: now, minimum: minimumInProgressDuration)
             runs.append(Run(id: "active-\(run.timerID.uuidString)", entryID: nil, timerID: run.timerID,
-                            name: run.timerName, start: run.startedAt, stop: now, inProgress: true))
+                            name: run.timerName, start: run.startedAt, stop: stop, inProgress: true))
         }
 
         var result: [TimelineRun] = []

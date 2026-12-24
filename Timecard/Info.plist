@@ -13,5 +13,24 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!--
+	  Background location tracking (LocationTracker). The `location` background
+	  mode is required for allowsBackgroundLocationUpdates; without it, setting
+	  that property crashes.
+	-->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Timecard records your location over time so you can export it as a CSV.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Timecard records your location in the background so your location history stays complete, even when the app isn't open.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+	<!--
+	  The "time since last mood" Lock Screen banner (MoodActivityController,
+	  drawn by the TimecardWidgets extension).
+	-->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>
