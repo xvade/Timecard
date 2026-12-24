@@ -245,9 +245,10 @@ be unit-tested in isolation and reused later (e.g. by a widget or watch app).
 
 1. Open `Timecard.xcodeproj` in Xcode (26.x or newer).
 2. Select the **Timecard** scheme and an iOS 17+ simulator or your device.
-3. To run on a physical device, set your signing team under
-   *Signing & Capabilities* (the project uses automatic signing; no team is
-   committed).
+3. To run on a physical device, check the signing team under
+   *Signing & Capabilities*. The project uses automatic signing and has the
+   author's team set; anyone else building for a device picks their own there.
+   (The simulator needs no team.)
 4. Press **Run** (⌘R).
 
 > The app targets **iOS 17**.

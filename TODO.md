@@ -45,7 +45,8 @@ first pass had been made against the older `main`.
 
 - [x] export the full json (make exporting the full json an option in addition to exporting the csv, we'll move to just exporting the json eventually)
     - Done as **Export JSON…** in the Data menu, beside **Export…** (the folder of three CSVs from 6b96dc7). The JSON is the complete timecard document (timers, colors, order, runs, the running timer), the same one Restore reads.
-    - [ ] Open question: moods and locations are not in it (they live in their own CSV files). They would have to move into the JSON before the CSV export can be dropped.
+    - moods, focus, meds and locations are not in it (they live in their own CSV files). They would have to move into the JSON before the CSV export can be dropped.
+        - your answer (2026-12-24): not now. Both exports stay as they are; the CSV folder is the only export of those four logs.
 - [x] rearrange data. timers should be stored in an and-or tree. The root of it should be an or, in the sense that you pick "school OR admin OR ... OR misc". And nodes are useful for things like picking from a list of classes AND a list of activities one does in those classes (homework, lecture, exam, etc). When the user taps on an or node, they should see their choices, with the leftmost child presented first and rightmost last. When they tap on an and node, they should immediately enter the leftmost node associated with the and. Once they've satisfied that node, they should be displayed choices for the next leftmost node, and so on. These instructions might be unclear. Please seek clarification from me as necessary.
     - Done. The tree is what is stored (file version 2); folders are "or" nodes; a folder can be switched to "pick one from each" (an "and" node) in Edit. On Home, tapping an "and" node shows its first list at once, then the next; after the last pick the timer starts (your answer) and the grid goes back to where the node was tapped. Each combination is its own timer (your answer), made the first time it is picked.
     - Your existing data: the old file is converted the first time this build opens it. Every folder becomes a "pick one" folder and every timer keeps its id, so nothing looks different until you change a folder's kind. An untouched copy of the old file is kept next to it (`timecard-v1-<date>-<time>.json`, visible in Files › On My iPhone › Timecard).
@@ -188,8 +189,8 @@ For the and-or tree (what the new model should make impossible):
 
 - [x] UI-test seed depends on the time of day: `UITestSupport.seed()` pins "Overnight" to 23:30–00:30 but places the other runs relative to now, so for a few hours after midnight the seeded runs overlap
 - [x] compiler warnings under Xcode 27.3: `ContentView.swift` used Combine types without importing Combine; `BackupWriter.swift` had an unused `try?` result
-- [ ] README says no signing team is committed, but `project.pbxproj` has `DEVELOPMENT_TEAM` set
-    - **needs you**: either the README is wrong or the team id should come out of the project. The second is a signing setting, which I don't change without being asked, so neither file was touched.
+- [x] README says no signing team is committed, but `project.pbxproj` has `DEVELOPMENT_TEAM` set
+    - your answer: fix the README. It now says the project has the author's team set and that anyone else picks their own; the project file was not touched.
 - `HistoryLayout.events` / `DayEvent` and `TimecardStore.moveTimers` are only used by their tests
     - left in place: they are yours, with your tests. Say if you want them removed.
 - [x] stale doc comment: `HistoryZoomUITests` header says there is no focal-centering assertion
