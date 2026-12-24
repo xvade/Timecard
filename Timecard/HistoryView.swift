@@ -544,7 +544,7 @@ private struct TimelineContent: View {
             // draggable handles. A completed entry has both start and end handles;
             // the live run has only a start handle (its end is always "now").
             if let entry = editingEntry {
-                let bounds = store.neighborBounds(forEntry: entry.id, now: now)
+                let bounds = store.neighborBounds(forEntry: entry.id)
                 EditingOverlay(
                     entryID: entry.id,
                     color: blockColor(timerID: entry.timerID, name: entry.timerName),
@@ -966,18 +966,21 @@ private struct EditingOverlay: View {
         let base = dragBase ?? (isTop ? start : end)
         if dragBase == nil { dragBase = base }
         let proposed = snapToMinute(base.addingTimeInterval(Double(dy / hourHeight) * 3600))
+        // The same limits the store applies when the edit is committed
+        // (`RunEditing`): never across a neighboring run, and a minute long
+        // where the neighbors leave room.
         if isTop {
-            // Can't cross the previous run's end (clamp to it), the content top,
-            // or come within a minute of this run's own end.
-            var t = max(proposed, lowerBound ?? earliestDay)
-            t = max(t, earliestDay)
-            start = min(t, end.addingTimeInterval(-60))
+            // Also not above the top of the timeline.
+            start = RunEditing.start(
+                proposed: proposed, end: end,
+                lowerBound: max(lowerBound ?? earliestDay, earliestDay)
+            )
         } else {
-            // Can't cross the next run's start (clamp to it) or "now", or come
-            // within a minute of this run's own start.
-            var t = min(proposed, upperBound ?? now)
-            t = min(t, now)
-            end = max(t, start.addingTimeInterval(60))
+            // Also not past "now".
+            end = RunEditing.end(
+                proposed: proposed, start: start,
+                upperBound: min(upperBound ?? now, now)
+            )
         }
     }
 

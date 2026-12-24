@@ -60,7 +60,7 @@ public final class TimecardStore: ObservableObject {
         // document; a file that can't be read leaves the store not loaded (see
         // `loadError`) rather than pretending there was nothing there.
         do {
-            self.data = try storage.load()
+            self.data = Self.normalized(try storage.load())
         } catch {
             self.data = TimecardData()
             self.loadError = error
@@ -110,7 +110,7 @@ public final class TimecardStore: ObservableObject {
         if loadError == nil, lastSaveError != nil { return true }
         let loaded: TimecardData
         do {
-            loaded = try storage.load()
+            loaded = Self.normalized(try storage.load())
         } catch {
             if loadError != nil {
                 loadError = error
@@ -151,7 +151,7 @@ public final class TimecardStore: ObservableObject {
             }
             loadError = nil
         }
-        data = newData
+        data = Self.normalized(newData)
         // A restored file is the user's own copy of the older shape; it is
         // simply saved in the current one.
         data.schemaVersion = TimecardData.currentSchemaVersion
@@ -275,7 +275,7 @@ public final class TimecardStore: ObservableObject {
         // record a negative-length entry.
         let stop = max(date, run.startedAt)
         if stop.timeIntervalSince(run.startedAt) >= Self.minimumRecordedDuration {
-            data.entries.append(run.makeEntry(stoppedAt: stop))
+            insertEntry(run.makeEntry(stoppedAt: stop))
         }
         data.activeRun = nil
     }
@@ -816,22 +816,70 @@ public final class TimecardStore: ObservableObject {
     // MARK: Editing recorded runs
 
     /// Adjusts the start/stop times of the completed entry with `id` (e.g. from
-    /// dragging it on the history timeline). The two times are ordered and held
-    /// at least `minimumDuration` apart, so an edit can never invert or collapse a
-    /// run. Unknown ids are ignored.
+    /// dragging it on the history timeline). The two times are ordered, kept
+    /// from overlapping the runs before and after it (see
+    /// ``neighborBounds(forEntry:)``), and held at least `minimumDuration` apart
+    /// where those neighbors leave room: see ``RunEditing``. Unknown ids are
+    /// ignored.
     public func updateEntry(
         _ id: UUID,
         startedAt: Date,
         stoppedAt: Date,
-        minimumDuration: TimeInterval = 60
+        minimumDuration: TimeInterval = RunEditing.minimumDuration
     ) {
         guard let index = data.entries.firstIndex(where: { $0.id == id }) else { return }
-        let start = min(startedAt, stoppedAt)
-        let stop = max(startedAt, stoppedAt, start.addingTimeInterval(minimumDuration))
-        guard data.entries[index].startedAt != start || data.entries[index].stoppedAt != stop else { return }
-        data.entries[index].startedAt = start
-        data.entries[index].stoppedAt = stop
+        let bounds = neighborBounds(forEntry: id)
+        guard let placed = RunEditing.interval(
+            start: startedAt, end: stoppedAt,
+            lowerBound: bounds.lower, upperBound: bounds.upper,
+            minimumDuration: minimumDuration
+        ) else { return }
+        guard data.entries[index].startedAt != placed.start || data.entries[index].stoppedAt != placed.end else { return }
+        var entry = data.entries.remove(at: index)
+        entry.startedAt = placed.start
+        entry.stoppedAt = placed.end
+        insertEntry(entry)
         persist()
+    }
+
+    /// Puts `entry` into ``entries`` at its place in start order (after any
+    /// that start at the same moment). Every recorded run goes through here,
+    /// which is what keeps the list sorted.
+    private func insertEntry(_ entry: TimeEntry) {
+        let index = data.entries.firstIndex { $0.startedAt > entry.startedAt } ?? data.entries.count
+        data.entries.insert(entry, at: index)
+    }
+
+    /// A document as the store keeps it, whatever shape it was read in: runs in
+    /// start order (ties keep their order; an older build appended gap fills at
+    /// the end), and no two sibling timers or folders with one name (see
+    /// ``TimerTree/makeSiblingLabelsUnique()``). Applied to everything loaded,
+    /// reloaded or restored. A document already in that shape comes back
+    /// unchanged.
+    static func normalized(_ document: TimecardData) -> TimecardData {
+        var result = withSortedEntries(document)
+        var tree = result.tree
+        if tree.makeSiblingLabelsUnique() {
+            result.tree = tree
+            // A running timer that was renamed keeps its run under the new name.
+            if let run = result.activeRun,
+               let timer = result.timers.first(where: { $0.id == run.timerID }), timer.name != run.timerName {
+                result.activeRun?.timerName = timer.name
+            }
+        }
+        return result
+    }
+
+    private static func withSortedEntries(_ document: TimecardData) -> TimecardData {
+        let entries = document.entries
+        guard zip(entries, entries.dropFirst()).contains(where: { $0.startedAt > $1.startedAt }) else {
+            return document
+        }
+        var sorted = document
+        sorted.entries = entries.enumerated()
+            .sorted { ($0.element.startedAt, $0.offset) < ($1.element.startedAt, $1.offset) }
+            .map(\.element)
+        return sorted
     }
 
     /// Deletes the recorded entry with `id`. Unknown ids are ignored.
@@ -860,7 +908,7 @@ public final class TimecardStore: ObservableObject {
     /// here). `nil` means there is no neighbor on that side. Because only one
     /// timer runs at a time, these are the touching edges between adjacent runs,
     /// so clamping to them reads as "the timer was switched at that moment."
-    public func neighborBounds(forEntry id: UUID, now: Date = Date()) -> (lower: Date?, upper: Date?) {
+    public func neighborBounds(forEntry id: UUID) -> (lower: Date?, upper: Date?) {
         guard let entry = data.entries.first(where: { $0.id == id }) else { return (nil, nil) }
         var lower: Date?
         var upper: Date?
@@ -884,7 +932,7 @@ public final class TimecardStore: ObservableObject {
     /// The limits within which the live run's start may be dragged: `lower` is the
     /// end of the run immediately before it (start can't be pulled earlier than
     /// that), and there is never an `upper` neighbor — its end is always "now".
-    /// Mirrors ``neighborBounds(forEntry:now:)`` for the in-progress run, which
+    /// Mirrors ``neighborBounds(forEntry:)`` for the in-progress run, which
     /// isn't a recorded entry.
     public func neighborBoundsForActiveRun() -> (lower: Date?, upper: Date?) {
         guard let run = data.activeRun else { return (nil, nil) }
@@ -896,18 +944,21 @@ public final class TimecardStore: ObservableObject {
     }
 
     /// Adjusts the start time of the in-progress run (e.g. by dragging its start
-    /// handle on the timeline). Only the start moves — the end is always "now" —
-    /// and it is clamped so it can't precede the previous run's end or come within
-    /// `minimumDuration` of `now`. No-op when idle.
+    /// handle on the timeline). Only the start moves — the end is always "now".
+    /// It can't precede the previous run's end, and is kept `minimumDuration`
+    /// before `now` where that run leaves room (see ``RunEditing``). No-op when
+    /// idle.
     public func updateActiveRunStart(
         _ startedAt: Date,
         now: Date = Date(),
-        minimumDuration: TimeInterval = 60
+        minimumDuration: TimeInterval = RunEditing.minimumDuration
     ) {
         guard let run = data.activeRun else { return }
-        var start = startedAt
-        if let lower = neighborBoundsForActiveRun().lower { start = max(start, lower) }
-        start = min(start, now.addingTimeInterval(-minimumDuration))
+        let start = RunEditing.start(
+            proposed: startedAt, end: now,
+            lowerBound: neighborBoundsForActiveRun().lower,
+            minimumDuration: minimumDuration
+        )
         guard start != run.startedAt else { return }
         data.activeRun?.startedAt = start
         persist()
@@ -938,7 +989,7 @@ public final class TimecardStore: ObservableObject {
 
     /// A blank span on the timeline that a new run can fill, plus the timer to
     /// assign it to: the run immediately after the gap (or the active run), else
-    /// the run immediately before it.
+    /// the run immediately before it; of the two, one whose timer still exists.
     public struct GapFill: Equatable {
         public let start: Date
         public let end: Date
@@ -967,20 +1018,28 @@ public final class TimecardStore: ObservableObject {
         // Later bound: the nearest run starting at/after `time` (completed or
         // active), else `now`. That run, if any, supplies the timer.
         var hi = now
-        var timer = (id: prev.timerID, name: prev.timerName)
+        var following: (id: UUID, name: String)?
         if let next = data.entries
             .filter({ $0.startedAt >= time })
             .min(by: { $0.startedAt < $1.startedAt }),
            next.startedAt < hi {
             hi = next.startedAt
-            timer = (next.timerID, next.timerName)
+            following = (next.timerID, next.timerName)
         }
         if let run = data.activeRun, run.startedAt >= time, run.startedAt < hi {
             hi = run.startedAt
-            timer = (run.timerID, run.timerName)
+            following = (run.timerID, run.timerName)
         }
-
         guard hi > lo else { return nil }
+
+        // The run after the gap names the timer, else the one before it — but a
+        // timer that has since been deleted is passed over for one that still
+        // exists. (If neither does, the gap can still be filled, and the new run
+        // reassigned in its details.)
+        let preceding = (id: prev.timerID, name: prev.timerName)
+        let candidates = [following, preceding].compactMap { $0 }
+        let existing = Set(data.timers.map(\.id))
+        let timer = candidates.first { existing.contains($0.id) } ?? candidates[0]
         return GapFill(start: lo, end: hi, timerID: timer.id, timerName: timer.name)
     }
 
@@ -995,17 +1054,12 @@ public final class TimecardStore: ObservableObject {
             timerID: gap.timerID, timerName: gap.timerName,
             startedAt: gap.start, stoppedAt: gap.end
         )
-        data.entries.append(entry)
+        insertEntry(entry)
         persist()
         return entry.id
     }
 
     // MARK: Export
-
-    /// CSV text for all completed runs, ready to share. See ``CSVExporter``.
-    public func exportCSV() -> String {
-        CSVExporter.makeCSV(from: data.entries)
-    }
 
     /// The complete state as JSON, ready to share: timers with their colors and
     /// order, every run, and the running timer. The same document as the
