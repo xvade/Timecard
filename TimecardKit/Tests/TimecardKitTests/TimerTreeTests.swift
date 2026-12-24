@@ -143,6 +143,16 @@ final class TimerTreeTests: XCTestCase {
                        .choosing(options: [cse, math], parent: classes, insideAnd: true))
     }
 
+    func testFollowablePickCountStopsAtThePickThatNoLongerFits() {
+        XCTAssertEqual(tree.followablePickCount([]), 0)
+        XCTAssertEqual(tree.followablePickCount([school.id, math.id]), 2)
+        XCTAssertEqual(tree.followablePickCount([school.id, lecture.id]), 1)
+        XCTAssertEqual(tree.followablePickCount([UUID(), math.id]), 0)
+        var smaller = tree
+        smaller.remove(misc.id)
+        XCTAssertEqual(smaller.followablePickCount([misc.id]), 0)
+    }
+
     func testAnEmptyAndNodeCompletesWithNothingPicked() {
         let tree = TimerTree(roots: [and("empty", [])])
         XCTAssertEqual(tree.walk([tree.roots[0].id]), .complete(leaves: [], andEntryPick: 0))

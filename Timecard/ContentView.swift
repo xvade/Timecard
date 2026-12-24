@@ -67,16 +67,20 @@ struct HomeView: View {
     @State private var didBackUp = false
     /// Current text in the search field; filters the timer grid by name.
     @State private var searchText = ""
-    /// Where the grid is (folder and page) and the steps taken to get there,
-    /// which the back button undoes one at a time.
+    /// Where the grid is (what has been picked, and the page) and the steps
+    /// taken to get there, which the back button undoes one at a time.
     @State private var trail = BrowseTrail()
     /// The page of search results showing, while searching.
     @State private var searchPage = 0
     /// Whether the search field has the keyboard.
     @FocusState private var isSearchFocused: Bool
 
-    /// The folder currently being browsed (empty = root).
-    private var browsePath: [String] { trail.current.folder }
+    /// The node whose children the grid is showing: a folder that was opened,
+    /// or the choice an "and" node has got to. `nil` at the top of the tree.
+    private var browseNode: TimerNode? {
+        if case .choosing(_, let parent, _) = store.walk(trail.current.picks) { return parent }
+        return nil
+    }
     /// The folder being renamed (its full path), or `nil` when not renaming.
     @State private var renamingFolder: [String]?
     /// Working text for the folder-rename alert.
@@ -160,9 +164,9 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $isEditing) {
-                // Edit is scoped to the folder you're browsing: it reorders and
-                // pre-seeds new timers into exactly this folder.
-                EditTimersView(folder: browsePath)
+                // Edit opens on what you're browsing: this folder, or the choice
+                // of an "and" node that is on screen.
+                EditTimersView(nodeID: browseNode?.id)
                     .environmentObject(store)
             }
             .sheet(isPresented: $isShowingSettings) {
@@ -191,8 +195,6 @@ struct HomeView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     if let folder = renamingFolder {
-                        // (Only a folder shown in the grid can be renamed, so the
-                        // folder being browsed never changes its own path here.)
                         if !store.renameFolder(folder, to: renameFolderText),
                            !TimerPath(renameFolderText).isEmpty {
                             renameFolderConflict = renameFolderText
@@ -224,6 +226,11 @@ struct HomeView: View {
             }
             .onChange(of: searchText) { _, _ in
                 searchPage = 0
+            }
+            // The tree can change under the grid (the editor, a restore, a
+            // reload): don't stay somewhere that no longer exists.
+            .onChange(of: store.tree) { _, _ in
+                settleTrail()
             }
         }
     }
@@ -268,36 +275,52 @@ struct HomeView: View {
 
     /// One button in the grid.
     private enum GridItem: Identifiable {
-        case folder(name: String, path: [String])
+        /// A folder, or an "and" node: tapping goes into it.
+        case group(TimerNode)
         /// `showsFolderPath` is set in search results, where timers from
         /// different folders are mixed.
         case timer(TimerDefinition, showsFolderPath: Bool)
+        /// One option of an "and" node's choice.
+        case choice(TimerNode)
 
         var id: String {
             switch self {
-            case .folder(_, let path): return "folder:" + path.joined(separator: "/")
+            case .group(let node): return "group:" + node.id.uuidString
             case .timer(let timer, _): return "timer:" + timer.id.uuidString
+            case .choice(let node): return "choice:" + node.id.uuidString
             }
         }
     }
 
     /// What the grid shows: the matches while searching (flat, from every
-    /// folder), otherwise the folder being browsed — its subfolders and the
-    /// timers directly inside it, interleaved in their stored order.
+    /// folder), otherwise what the picks so far lead to — a folder's contents,
+    /// or the options of the choice an "and" node has got to — in the tree's
+    /// order, leftmost first.
     private var gridItems: [GridItem] {
         if isSearching {
             return store.timers(matching: searchText).map { .timer($0, showsFolderPath: true) }
         }
-        return store.contents(ofFolder: browsePath).items.map { item in
-            switch item {
-            case .subfolder(let name): return .folder(name: name, path: browsePath + [name])
-            case .timer(let timer): return .timer(timer, showsFolderPath: false)
-            }
+        guard case .choosing(let options, _, let insideAnd) = store.walk(trail.current.picks) else { return [] }
+        let timers = Dictionary(store.timers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return options.compactMap { node in
+            if node.isGroup { return .group(node) }
+            if insideAnd { return .choice(node) }
+            return timers[node.id].map { .timer($0, showsFolderPath: false) }
         }
     }
 
+    /// The labels from the top of the tree down to what the grid is showing.
+    private var browseLabels: [String] {
+        guard let node = browseNode else { return [] }
+        return store.tree.lineage(of: node.id)?.map(\.label) ?? []
+    }
+
     private var grid: some View {
-        PagedGrid(
+        // Everything on one screen of the grid shares a top-level group, except
+        // at the top, where each item is its own.
+        let labels = browseLabels
+        let runningLeaves = store.activeRun.map { store.leaves(ofTimer: $0.timerID) } ?? []
+        return PagedGrid(
             items: gridItems,
             page: isSearching ? searchPage : trail.current.page,
             canGoBack: isSearching || trail.canGoBack,
@@ -310,13 +333,13 @@ struct HomeView: View {
             onMore: showMore
         ) { item in
             switch item {
-            case .folder(let name, let path):
+            case .group(let node):
                 FolderCell(
-                    name: name,
-                    folderColor: store.color(forPath: path.joined(separator: "/")),
+                    name: node.label,
+                    folderColor: store.topLevelColor(labels.first ?? node.label),
                     isCompact: true,
-                    action: { trail.open(path) },
-                    onRename: { beginRenamingFolder(path) }
+                    action: { pick(node) },
+                    onRename: { beginRenamingFolder(labels + [node.label]) }
                 )
             case .timer(let timer, let showsFolderPath):
                 TimerButton(
@@ -328,9 +351,16 @@ struct HomeView: View {
                 ) {
                     store.startTimer(timer.id)
                 }
+            case .choice(let node):
+                ChoiceCell(
+                    label: node.label,
+                    groupColor: store.topLevelColor(labels.first ?? node.label),
+                    isPartOfRunningTimer: runningLeaves.contains(node.id),
+                    action: { pick(node) }
+                )
             }
         } placeholder: {
-            if store.timers.isEmpty {
+            if store.tree.isEmpty {
                 emptyMessage(
                     symbol: "timer", title: "No timers yet",
                     detail: "Tap **Edit** to add your first timer."
@@ -341,8 +371,8 @@ struct HomeView: View {
                     detail: "No timer matches “\(searchText)”."
                 )
             } else {
-                // Can happen if the folder's last timer was just deleted.
-                emptyMessage(symbol: nil, title: "This folder is empty", detail: nil)
+                // A folder made empty on purpose, or a choice with no options yet.
+                emptyMessage(symbol: nil, title: "Nothing here yet", detail: "Tap **Edit** to add to it.")
             }
         }
     }
@@ -364,6 +394,30 @@ struct HomeView: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    /// Taps a folder, an "and" node or one of its options: goes on to what that
+    /// leads to. When it was the last choice of an "and" node, the timer for
+    /// that combination starts and the grid returns to where the node was
+    /// tapped.
+    private func pick(_ node: TimerNode) {
+        let picks = trail.current.picks + [node.id]
+        switch store.walk(picks) {
+        case .choosing:
+            trail.open(picks)
+        case .complete(let leaves, let andEntryPick):
+            guard store.startTimer(forLeaves: leaves) != nil else { return }
+            trail.goBack(toPickCount: andEntryPick ?? trail.current.picks.count)
+        }
+    }
+
+    /// Steps back until the grid is somewhere the tree still has.
+    private func settleTrail() {
+        let picks = trail.current.picks
+        trail.goBack(toPickCount: store.followablePickCount(picks))
+        while !trail.current.picks.isEmpty, case .complete = store.walk(trail.current.picks) {
+            trail.goBack(toPickCount: trail.current.picks.count - 1)
+        }
     }
 
     /// Back undoes the last step. While searching that is the last page turn of

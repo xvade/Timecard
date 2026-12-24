@@ -57,14 +57,21 @@ There are two layers, and the split between them is strict:
     `event-Focus` block, the 1-minute "Quick" run, and the run that crosses midnight).
     Changing the seed can break those tests. The seed is placed relative to "now": keep
     its runs from overlapping at any hour of the day. `UITEST_SEED=crowdedRoot` picks a
-    root long enough to scroll; `UITEST_STORAGE=unreadable` / `unwritable` makes loading /
+    root long enough to scroll and `UITEST_SEED=andTree` one with an "and" node
+    (`School`) and a folder of folders (`Projects`); `UITEST_STORAGE=unreadable` / `unwritable` makes loading /
     saving fail, to reach the screens that report those failures.
   - Views find elements in UI tests by accessibility identifier (`timer-<leaf>`,
-    `folder-<name>`, `event-<leaf>`, `edit-…`, `mood-<value>`); keep them stable or
+    `folder-<name>` (also an "and" node), `choice-<label>` (an option of an "and" node),
+    `event-<leaf>`, `edit-…`, `mood-<value>`); keep them stable or
     update the tests.
   - Home's grid is `PagedGrid`: three columns, no scrolling, bottom row back / home /
-    more (`nav-back`, `nav-home`, `nav-more`). Which folder and page it shows, and what
-    back undoes, is `BrowseTrail` in the kit; how items split into pages is `GridPaging`.
+    more (`nav-back`, `nav-home`, `nav-more`). What has been picked (node ids), which
+    page is showing and what back undoes is `BrowseTrail` in the kit; what those picks
+    lead to is `TimerTree.walk`; how items split into pages is `GridPaging`. Home must
+    not work out the and-or flow itself.
+  - `EditTimersView` is the tree editor: one page per node (`EditNodePage`), pushed by
+    node id. Leaves outside "and" nodes are edited as timers by path; inside, as options
+    by label.
     The Change Timer picker in History still scrolls and uses `AdaptiveGrid` (an eager
     `Layout`). Neither uses `LazyVGrid`: the lazy grid lost its cells when its contents
     were swapped or the app was reopened.
@@ -98,10 +105,17 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   take an existing folder's path (`canAddTimer(named:)`). Without that check, a folder's
   pre-filled `Work/` add field would create a stray `Work` timer. Restored or reloaded
   data is not deduplicated.
-- **Folders are derived, not stored**: a timer's `name` is its full path
-  (`Work/Meetings/Standup`), and folders are computed from these paths. Display order is
-  just the order of the `timers` array. `moveItems(inFolder:)` permutes only the slots a
-  folder occupies.
+- **Timers are stored in an and-or tree** (`TimerTree.swift`): `TimecardData.tree` plus
+  `combinations` are the source of truth, and `TimecardData.timers` (path-named, in
+  display order) is derived from them and cannot be set. A leaf outside any "and" node
+  is a timer with the leaf's id; under an "and" node leaves are options, and each
+  complete set of picks is a `TimerCombination` with its own stable timer id, created on
+  first pick. A timer's `name` is still its full path (`Work/Meetings/Standup`), built
+  from the labels on the way down, skipping the labels of an "and" node's lists.
+  Change the tree only through the store (`commitTree` drops combinations whose leaves
+  are gone, stops a running timer that no longer exists, and keeps the running name in
+  step). The path-based store calls (`addTimer(name:)`, `renameTimer`, `renameFolder`,
+  `moveItems(inFolder:)`, `contents(ofFolder:)`) remain and edit the tree.
 - **Color belongs to a top-level group**: the color lives in `topLevelColors`, keyed by
   the first path component. Look it up with `store.color(for:)`. The per-timer `color`
   field is legacy and is used only for migration.
@@ -113,7 +127,10 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   missing fields. Add new fields as optional rather than writing a migration. Dates are
   encoded as seconds since the Cocoa reference date (2001-01-01 UTC).
   A change an older build could not safely ignore needs a `schemaVersion` bump: a build
-  refuses a file with a newer version instead of saving over it.
+  refuses a file with a newer version instead of saving over it. The version is 2 (the
+  tree). A version 1 file is converted in `TimecardData.init(from:)`, and the store
+  keeps a copy of the old file (`keepCopyOfStoredData(tag:)`) before it first saves the
+  new shape. The flat `timers` list is still written but ignored when `tree` is present.
 - **A failed load is not an empty document**: when the data file can't be read (the app
   can be started in the background before the phone's first unlock, by location updates
   or a Shortcut), `TimecardStore.loadError` is set, `persist()` and the backups do
@@ -140,7 +157,9 @@ part of the app.
   Toggl project+tags to timer paths, reuses the IDs of existing timers, and resolves
   Toggl's overlapping entries.
 - `make_backup.py` merges that output into a live `Timecard-Backup.json` to produce a
-  restorable `Timecard-Restore.json`.
+  restorable `Timecard-Restore.json`. It reads and writes only the flat `timers` list, so
+  its output has no `tree`: restoring it rebuilds the tree from the paths, which turns
+  any "and" node back into plain folders (ids and history are kept).
 
 The data files in that folder are the user's personal exports and are deliberately left
 untracked. Don't commit them.

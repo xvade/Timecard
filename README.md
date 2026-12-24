@@ -65,11 +65,19 @@ timer to switch to it, and export your history as CSV to your laptop.
   the future does nothing.
 - **Folders** — organize timers into folders and subfolders. The home screen is
   a drill-down browser (tap a folder to open it; **back** walks out one step at
-  a time and **home** goes straight to the top). Folders are
-  expressed in the name as a path (`Work/Meetings/Standup`): the timer **displays
-  as its leaf** ("Standup") but is **stored as the full path**. Browsing always
-  returns to the root on the next pickup after the app is backgrounded or the
-  phone is locked.
+  a time and **home** goes straight to the top). A timer's name is its path
+  (`Work/Meetings/Standup`): it **displays as its leaf** ("Standup") and is
+  listed everywhere else by the full path. Browsing always returns to the top on
+  the next pickup after the app is backgrounded or the phone is locked.
+- **Pick one from each** — a folder can instead ask for one pick from *each* of
+  several lists, in order: a class, then what you are doing for it. Tap `School`
+  and the classes appear at once; pick one and the activities appear; pick one
+  of those and the timer `School/CSE 312/lecture` starts, with the grid back
+  where you tapped `School`. Nothing starts until the last pick, and **back**
+  undoes one pick. Each combination is its own timer, made the first time you
+  pick it, with its own id and history; from then on search, History, Shortcuts
+  and the CSV see it like any other timer. On the way through again, the
+  options the running timer was made of are marked.
 - **Stable IDs** — every timer has a unique id that's preserved across renames
   and folder moves, and that id is included in the CSV export so runs of the same
   timer can be grouped even if its name/path changed over time.
@@ -84,17 +92,32 @@ timer to switch to it, and export your history as CSV to your laptop.
   path (folder or leaf), so you can start any timer quickly from anywhere, with
   its folder shown for context. Results use the same paged grid; **back** leaves
   the search.
-- **Edit** — scoped to the folder you're browsing: it lists that folder's
-  immediate children and lets you **reorder them**, with **folders as first-class
-  draggable items** — a folder sits wherever you drag it among the timers, rather
-  than always leading the list or trailing its earliest run. You can also add,
-  rename, recolor, delete, and re-folder timers (rename a folder to re-path
-  everything inside it). To reorder a subfolder's own contents, open it on the
-  home screen and tap Edit there. Each full path is unique: adding or renaming a
-  timer onto a path another timer already has (or renaming a folder so its
-  contents would collide) is blocked with a message, though the same name in
-  different folders (`Work/Standup`, `Personal/Standup`) is fine. A new timer
-  can't take a folder's path either (no `Work` timer beside a `Work` folder).
+- **Edit** — opens on what you're browsing (the top level, a folder, or the
+  list a "pick one from each" folder has got to) and lists what is in it, in
+  the order Home shows it. **Reorder** by dragging (folders are first-class
+  draggable items), **swipe to delete**, rename in place, and **tap a folder to
+  open its own page**, where its name, its color and its kind are:
+  - **Pick one** — an ordinary folder.
+  - **Pick one from each** — its children are *lists* (add them with **Add
+    List**, open one to add its options), asked top row first. The page also
+    lists the timers made through it so far; swipe one to forget it.
+
+  Changing a folder of folders (`School/lecture/CSE 312`,
+  `School/homework/CSE 312`, …) to "pick one from each" keeps every timer in
+  it, with its id, name and history: the subfolders become the first list and
+  the timer names the second (named "Choice 1" and "Choice 2" until you rename
+  them). Any other change of kind that would make timers disappear asks first;
+  changing back brings them back, and recorded time is never touched.
+
+  Outside "pick one from each" folders, timers are still named by path: add
+  `Work/Meetings/Standup` and the folders are made as needed, or retype a
+  timer's path to move it. **Add Folder** makes an empty folder. Each full path
+  is unique: adding or renaming a timer onto a path another timer already has
+  (or renaming a folder so its contents would collide) is blocked with a
+  message, though the same name in different folders (`Work/Standup`,
+  `Personal/Standup`) is fine. A new timer can't take a folder's path either
+  (no `Work` timer beside a `Work` folder). Deleting a folder that has anything
+  in it asks first.
 - **Mood** — swipe right from Home for a page of eleven buttons, -5 to 5. Each
   tap records the rating and the time to its own CSV. A haptic and a 2-second
   highlight on the pressed button confirm it. The highlight vanishes at once if
@@ -153,7 +176,7 @@ Timecard/
 │   ├── ActiveTimerHeader.swift#   Running timer name + live clock
 │   ├── TimerButton.swift      #   One tappable timer in the grid
 │   ├── PagedGrid.swift        #   Home's three-column, non-scrolling grid + back/home/more row
-│   ├── EditTimersView.swift   #   Folder-scoped add / reorder / rename sheet
+│   ├── EditTimersView.swift   #   The tree editor: add / reorder / rename / kind, one page per folder
 │   ├── AdaptiveGrid.swift     #   Eager equal-column grid for the Change Timer picker
 │   ├── RestoreFromBackup.swift#   Pick → confirm → replace-all restore flow
 │   ├── LoadFailureView.swift  #   Shown while the data file can't be read
@@ -175,6 +198,7 @@ Timecard/
 └── TimecardKit/               # Local Swift package — all logic, no UI
     ├── Sources/TimecardKit/
     │   ├── Models.swift       #   TimerDefinition, TimeEntry, ActiveRun, TimecardData
+    │   ├── TimerTree.swift    #   The and-or tree timers are stored in (nodes, picks, combinations)
     │   ├── TimerPath.swift    #   Folder-path parsing + FolderContents (UI-agnostic)
     │   ├── TimerColor.swift   #   Per-timer RGB color + palette (UI-agnostic)
     │   ├── HistoryLayout.swift#   Arranges runs on the timeline (per-day DayEvent + whole-run TimelineRun)
@@ -354,17 +378,28 @@ iCloud entitlement, which is why it isn't the default.)
   on rename, not when moved between folders. Runs reference that `id` (and also
   snapshot the path they were logged under), so history is never corrupted and
   the CSV's `timer_id` column lets you group a timer's runs across renames.
-- **Folders are derived, not stored.** A timer's `name` is its full path
-  (`Work/Meetings/Standup`); folders are computed from those paths
-  (`TimerPath` / `FolderContents`). This needs no migration — every pre-folders
-  name (no `/`) is simply a root timer — and keeps the model tiny. Trade-off:
-  there are no empty folders, and renaming a folder re-paths its timers (one
-  `renameFolder` call, ids preserved). Display order — including each folder's
-  position among its siblings — is just the order of the underlying timer list,
-  so it stays a single source of truth: `moveItems(inFolder:)` reorders a folder's
-  children by permuting only the array slots its timers occupy (a subfolder moves
-  as a whole block), which leaves other folders untouched and needs no contiguity
-  assumption.
+- **Timers are stored in an and-or tree** (`TimerTree`, `TimerNode`). A leaf is
+  something to pick; an "or" node (a folder) is a list to pick one child from;
+  an "and" node needs a pick from each child in turn. The top of the tree is an
+  implicit "or". Children are ordered, and that order is the display order,
+  leftmost first. Every node has a stable `id`; renaming changes a label and
+  nothing else.
+  - Outside "and" nodes a leaf *is* a timer and its id is the timer's id.
+  - Under an "and" node the leaves are options. A complete set of picks is a
+    `TimerCombination` — the timer's id plus the leaves picked — created the
+    first time it is chosen. Its name comes from the tree (the labels on the
+    way down, without the labels of the lists themselves), so renaming an option
+    or reordering the lists renames the timer without touching its id or runs.
+  - The flat list of path-named timers (`store.timers`) is *derived* from the
+    tree, and is what History, search, Shortcuts and the CSV use. It is also
+    still written to the JSON (as `timers`), ignored on load, so the file can be
+    read without knowing about the tree.
+  - `TimerTree.walk(_:)` is the one place that knows how picks lead through the
+    tree; Home only keeps the list of node ids tapped (`BrowseTrail`).
+  - The store's path-based calls (`addTimer(name:)`, `renameTimer`,
+    `renameFolder`, `moveItems(inFolder:)`, `contents(ofFolder:)`) still work and
+    edit the tree: a folder made by a path disappears with its last timer, one
+    made with **Add Folder** stays.
 - **Color is a top-level-group property.** Rather than a color per timer, the
   document keeps a small `topLevelColors` map keyed by each timer's first path
   component — a top-level folder (`Work`) or a root timer (`Lunch`). A timer's
@@ -377,7 +412,15 @@ iCloud entitlement, which is why it isn't the default.)
   within a version decoding tolerates missing and unknown fields — so new
   optional fields (timer colors, categories, notes, tags…) can be added without a
   migration. A file with a *higher* schema version is refused rather than loaded
-  and silently stripped of whatever that version added.
+  and silently stripped of whatever that version added. The version is now 2
+  (the and-or tree). A version 1 file — timers as a flat list of paths — is
+  converted when it is first opened: every folder becomes an "or" node and every
+  timer keeps its id, so nothing changes on screen. Before the first save in
+  the new shape an untouched copy of the old file is kept beside it as
+  `timecard-v1-<date>-<time>.json`. Going back to a build from before the tree
+  loses nothing recorded, but that build knows only the flat list: it refuses
+  the file if it has the newer-version check, or else rewrites it without the
+  tree, turning "pick one from each" folders back into plain ones.
 - **A failed load is not an empty document.** `TimecardStore.loadError` marks a
   store whose data couldn't be read; while it is set, `persist()` and the backups
   do nothing, so the file on disk can't be replaced by the empty placeholder in

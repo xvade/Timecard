@@ -140,6 +140,44 @@ struct FolderCell: View {
     }
 }
 
+/// One option of an "and" node's choice in the Home grid (a class, an
+/// activity). It looks like an idle timer button, because picking the last one
+/// starts a timer, but by itself it is only part of one. `isPartOfRunningTimer`
+/// marks the options the running timer was made of.
+struct ChoiceCell: View {
+    let label: String
+    let groupColor: TimerColor
+    var isPartOfRunningTimer = false
+    let action: () -> Void
+
+    private var color: Color { Color(groupColor) }
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(color.opacity(isPartOfRunningTimer ? 0.4 : 0.18))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(color.opacity(isPartOfRunningTimer ? 1 : 0.5),
+                                      lineWidth: isPartOfRunningTimer ? 2 : 1)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("choice-\(label)")
+        .accessibilityHint("Double tap to choose.")
+    }
+}
+
 #Preview {
     VStack {
         TimerButton(timer: TimerDefinition(name: "Work"), isActive: true, timerColor: .presets[0]) {}

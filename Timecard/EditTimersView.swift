@@ -1,135 +1,301 @@
 import SwiftUI
 import TimecardKit
 
-/// The timer-management sheet, reached from the **Edit** button.
+/// The timer-management sheet, reached from the **Edit** button: an editor for
+/// the and-or tree the timers are stored in.
 ///
-/// It is *scoped to the folder you were browsing when you tapped Edit*: it lists
-/// that folder's immediate children — its subfolders and the timers directly in
-/// it, interleaved — and lets you reorder them, recolor/rename the timers, delete
-/// timers, and add new ones into this folder. Crucially, a folder is a first-class
-/// row you can drag anywhere in the order, rather than always sorting ahead of the
-/// timers; to reorder a subfolder's *own* contents, open it on the home screen and
-/// tap Edit there. Folders are still expressed in a timer's name using "/" (e.g.
-/// `Work/Meetings/Standup`); typing a path into a name is how you move a timer
-/// between folders.
+/// It opens on *what you were browsing when you tapped Edit* — the top level, a
+/// folder, or the choice an "and" node had got to — and lists that node's
+/// children in order. Every row can be dragged to reorder (the order here is the
+/// order on Home, first row leftmost), swiped to delete, and renamed; a folder
+/// row opens that folder's own page.
+///
+/// A folder is one of two kinds, chosen on its page:
+/// - **Pick one** (an "or" node): tapping it on Home shows what is in it.
+/// - **Pick one from each** (an "and" node): its children are lists, and
+///   tapping it on Home asks for a pick from each list in turn, top row first.
+///   Each combination picked becomes its own timer, listed under "Timers made
+///   so far".
+///
+/// Outside "pick one from each" folders, timers are still named by path: typing
+/// `Work/Meetings/Standup` into a name moves the timer, creating folders as
+/// needed. Inside one, what you add are *options* and *lists*, by plain name.
 ///
 /// **Color** belongs to a *top-level group* — a top-level folder or a root
-/// timer — and every timer inherits its top-level folder's color. So at the root
-/// each folder/root-timer row has an editable color well; inside a folder, a
-/// "Folder color" control at the top edits the (top-level) folder's color while
-/// the rows show their inherited color as a read-only swatch.
+/// timer — and everything under it inherits that color. So at the top level
+/// each row has an editable color well; deeper, a single control at the top of
+/// the page edits the top-level folder's color and the rows show it read-only.
 ///
 /// All edits go straight to the ``TimecardStore``, which persists them immediately.
 struct EditTimersView: View {
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.dismiss) private var dismiss
 
-    /// The folder being edited (empty = root). New timers are pre-filled into it,
-    /// and reordering is scoped to its immediate children.
-    let folder: [String]
+    /// The node the sheet opens on (`nil` = the top level).
+    let nodeID: UUID?
 
-    /// Text for the "add timer" field.
-    @State private var newTimerName: String
+    /// The folders opened from there, by row.
+    @State private var opened: [UUID] = []
 
-    init(folder: [String] = []) {
-        self.folder = folder
-        // Seed the add field with the current folder prefix, e.g. "Work/Meetings/".
-        _newTimerName = State(initialValue: Self.prefix(for: folder))
+    init(nodeID: UUID? = nil) {
+        self.nodeID = nodeID
     }
 
-    /// The folder's immediate children, interleaved, in their current order.
-    private var items: [FolderItem] { store.contents(ofFolder: folder).items }
+    var body: some View {
+        NavigationStack(path: $opened) {
+            EditNodePage(nodeID: nodeID, isFirstPage: true, onDone: { dismiss() })
+                .navigationDestination(for: UUID.self) { id in
+                    EditNodePage(nodeID: id, isFirstPage: false, onDone: { dismiss() })
+                }
+        }
+    }
+}
+
+/// One page of the editor: the children of one node.
+private struct EditNodePage: View {
+    @EnvironmentObject private var store: TimecardStore
+
+    /// The node whose children are listed (`nil` = the top level).
+    let nodeID: UUID?
+    /// The page the sheet opened on has no back button, so its Edit (reorder)
+    /// button sits on the left, where it always was.
+    let isFirstPage: Bool
+    let onDone: () -> Void
+
+    /// Text for the "add timer" field (a path, pre-filled with this folder's).
+    @State private var newTimerName = ""
+    /// Whether ``newTimerName`` has been seeded with the folder's path yet.
+    @State private var didSeedTimerName = false
+    /// Text for the "add option" field (inside a "pick one from each" folder).
+    @State private var newOptionName = ""
+    /// Text for the "add folder" / "add list" field.
+    @State private var newGroupName = ""
+    /// A folder swiped for deletion, waiting for confirmation.
+    @State private var groupToDelete: TimerNode?
+    /// A change of kind that would make timers disappear, waiting for confirmation.
+    @State private var pendingKind: TimerNode.Kind?
+
+    // MARK: What this page is about
+
+    private var node: TimerNode? { nodeID.flatMap { store.tree.node($0) } }
+    private var lineage: [TimerNode] { nodeID.flatMap { store.tree.lineage(of: $0) } ?? [] }
+    /// The labels from the top of the tree down to this node.
+    private var labels: [String] { lineage.map(\.label) }
+    private var children: [TimerNode] { store.tree.children(of: nodeID) }
+    private var isAnd: Bool { node?.kind == .and }
+    /// Whether this node is, or sits inside, a "pick one from each" folder —
+    /// where a leaf is an option to pick, not a timer by itself.
+    private var isInsideAnd: Bool { lineage.contains { $0.kind == .and } }
+    /// The timers named under this node. Under a "pick one from each" folder
+    /// these are the combinations made so far.
+    private var timersHere: [TimerDefinition] {
+        guard !labels.isEmpty, !lineage.dropLast().contains(where: { $0.kind == .and }) else { return [] }
+        return store.timers.filter {
+            let components = $0.path.components
+            return components.count > labels.count && Array(components.prefix(labels.count)) == labels
+        }
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                // Inside a folder, color is inherited from the top-level folder;
-                // offer that one editable control here (the rows below are
-                // read-only swatches).
-                if let key = folder.first {
-                    Section {
-                        ColorPicker(selection: topLevelColorBinding(key), supportsOpacity: false) {
-                            Label("\(key) color", systemImage: "paintpalette.fill")
-                        }
-                        .accessibilityIdentifier("edit-group-color-\(key)")
-                    } footer: {
-                        Text("Every timer in “\(key)” shares this color.")
-                    }
-                }
-
-                Section {
-                    ForEach(items) { item in
-                        row(for: item)
-                            // Folders aren't swipe-deletable (that would delete
-                            // everything inside); only timers are.
-                            .deleteDisabled(item.isFolder)
-                    }
-                    .onDelete(perform: deleteItems)
-                    .onMove { source, destination in
-                        store.moveItems(inFolder: folder, fromOffsets: source, toOffset: destination)
-                    }
-                } header: {
-                    Text(folder.isEmpty ? "Timers" : folder.joined(separator: " › "))
-                } footer: {
-                    Text(folder.isEmpty
-                         ? "Each top-level folder and root timer has its own color; timers inside a folder inherit it. Tap Edit, then drag to reorder. Swipe a timer to delete it. Use “/” in a name to nest into a subfolder."
-                         : "Tap Edit, then drag to reorder. Swipe a timer to delete it. Colors are inherited from the folder above.")
-                }
-
-                Section {
-                    HStack {
-                        TextField("Name or Folder/Name", text: $newTimerName)
-                            .autocorrectionDisabled()
-                            .onSubmit(addTimer)
-                        Button("Add", action: addTimer)
-                            .disabled(!store.canAddTimer(named: newTimerName))
-                    }
-                } header: {
-                    Text("Add Timer")
-                } footer: {
-                    if store.timerExists(atPath: newTimerName) {
-                        Text("A timer named “\(TimerPath(newTimerName).rawValue)” already exists.")
-                            .foregroundStyle(.red)
-                    } else if store.folderExists(atPath: newTimerName),
-                              TimerPath(newTimerName).components != folder {
-                        // (Just this folder's own prefix is the untouched default:
-                        // Add is disabled, but no message is needed.)
-                        Text("“\(TimerPath(newTimerName).rawValue)” is a folder. Add a timer name after it.")
-                            .foregroundStyle(.red)
-                    }
-                }
+        Group {
+            if nodeID != nil, node == nil {
+                // Deleted or restored away while this page was open.
+                ContentUnavailableView("No Longer Here", systemImage: "questionmark.folder")
+            } else {
+                list
             }
-            .navigationTitle(folder.isEmpty ? "Edit Timers" : "Edit \(folder.last ?? "")")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton()
+        }
+        .navigationTitle(node.map { "Edit \($0.label)" } ?? "Edit Timers")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isFirstPage {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !isFirstPage { EditButton() }
+                Button("Done", action: onDone)
+            }
+        }
+        .onAppear {
+            // Seed the add field with this folder's path, e.g. "Work/Meetings/".
+            if !didSeedTimerName {
+                newTimerName = pathPrefix
+                didSeedTimerName = true
+            }
+        }
+        .alert(
+            "Delete “\(groupToDelete?.label ?? "")”?",
+            isPresented: Binding(get: { groupToDelete != nil }, set: { if !$0 { groupToDelete = nil } }),
+            presenting: groupToDelete
+        ) { group in
+            Button("Delete", role: .destructive) { store.removeNode(group.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Everything in it goes too. Time already recorded stays in History.")
+        }
+        .alert(
+            pendingKind == .and ? "Make the Timers Options?" : "Go Back to Picking One?",
+            isPresented: Binding(get: { pendingKind != nil }, set: { if !$0 { pendingKind = nil } }),
+            presenting: pendingKind
+        ) { kind in
+            Button("Change") {
+                if let node { store.setNodeKind(node.id, to: kind) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { kind in
+            let count = timersHere.count
+            Text(kind == .and
+                 ? "The \(count) timer(s) in “\(node?.label ?? "")” become options to pick from instead of timers. Time already recorded stays in History, and changing back brings the timers back."
+                 : "The \(count) timer(s) made by picking through “\(node?.label ?? "")” go away. Time already recorded stays in History, and changing back brings them back.")
+        }
+    }
+
+    private var list: some View {
+        List {
+            if let node {
+                nodeSection(node)
+            }
+
+            Section {
+                ForEach(children) { child in
+                    row(for: child)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                .onDelete(perform: deleteChildren)
+                .onMove { source, destination in
+                    store.moveChildren(of: nodeID, fromOffsets: source, toOffset: destination)
                 }
+            } header: {
+                Text(childrenHeader)
+            } footer: {
+                Text(childrenFooter)
+            }
+
+            if isAnd {
+                madeTimersSection
+            }
+
+            if isAnd {
+                addGroupSection(title: "Add List", placeholder: "List name", button: "Add List",
+                                footer: "A list is one thing to pick: add one for the classes, another for what you do in them.")
+            } else if isInsideAnd {
+                addOptionSection
+                addGroupSection(title: "Add Folder", placeholder: "Folder name", button: "Add Folder",
+                                footer: "A folder groups some of the options under one button.")
+            } else {
+                addTimerSection
+                addGroupSection(title: "Add Folder", placeholder: "Folder name", button: "Add Folder",
+                                footer: "Open the new folder to add timers to it, or to make it ask for one pick from each of several lists.")
             }
         }
     }
 
-    /// Whether rows at this level own an editable color. Only top-level groups
-    /// (the rows shown at the root) do; deeper rows inherit and are read-only.
-    private var rowsAreColorEditable: Bool { folder.isEmpty }
+    private var childrenHeader: String {
+        if isAnd { return "Lists, in the order they are asked" }
+        return labels.isEmpty ? "Timers" : labels.joined(separator: " › ")
+    }
 
-    /// One reorderable row: a folder summary or an editable timer. Color wells are
-    /// editable only at the root (top-level groups); deeper rows show the
-    /// inherited color read-only.
+    private var childrenFooter: String {
+        if isAnd {
+            return "Tapping “\(node?.label ?? "")” on Home asks for one pick from each of these, top first. Tap Edit, then drag to change the order."
+        }
+        if isInsideAnd {
+            return "These are the options to pick from, first row first. Tap Edit, then drag to reorder. Swipe to delete."
+        }
+        return labels.isEmpty
+            ? "Each top-level folder and root timer has its own color; timers inside a folder inherit it. Tap Edit, then drag to reorder. Swipe to delete. Tap a folder to open it. Use “/” in a name to nest into a subfolder."
+            : "Tap Edit, then drag to reorder. Swipe to delete. Tap a folder to open it. Colors are inherited from the folder above."
+    }
+
+    // MARK: The node itself
+
+    /// Name, kind and (shared) color of the folder this page is about.
     @ViewBuilder
-    private func row(for item: FolderItem) -> some View {
-        switch item {
-        case .subfolder(let name):
-            let childPath = folder + [name]
-            FolderEditRow(
-                name: name,
-                color: store.color(forPath: childPath.joined(separator: "/")),
-                onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(name, to: $0) } : nil
+    private func nodeSection(_ node: TimerNode) -> some View {
+        Section {
+            NodeNameField(
+                label: node.label,
+                onRename: { store.renameNode(node.id, to: $0) },
+                isUsable: { store.canUseLabel($0, forGroup: true, under: lineage.dropLast().last?.id, excluding: node.id) }
             )
-        case .timer(let timer):
+            .accessibilityIdentifier("edit-node-name")
+
+            Picker("When tapped", selection: kindBinding(node)) {
+                Text("Pick one").tag(TimerNode.Kind.or)
+                Text("Pick one from each").tag(TimerNode.Kind.and)
+            }
+            .accessibilityIdentifier("edit-node-kind")
+
+            if let key = labels.first {
+                ColorPicker(selection: topLevelColorBinding(key), supportsOpacity: false) {
+                    Label("\(key) color", systemImage: "paintpalette.fill")
+                }
+                .accessibilityIdentifier("edit-group-color-\(key)")
+            }
+        } footer: {
+            if let key = labels.first {
+                Text((node.kind == .and
+                      ? "Tapping this asks for one pick from each list below; every combination is its own timer. "
+                      : "Tapping this shows what is in it, to pick one. ")
+                     + "Everything in “\(key)” shares its color.")
+            }
+        }
+    }
+
+    private func kindBinding(_ node: TimerNode) -> Binding<TimerNode.Kind> {
+        Binding(
+            get: { node.kind },
+            set: { requestKind($0, for: node) }
+        )
+    }
+
+    /// Changes the folder's kind. A folder of folders becomes "pick one from
+    /// each" keeping all of its timers; any other change that would make timers
+    /// disappear asks first.
+    private func requestKind(_ kind: TimerNode.Kind, for node: TimerNode) {
+        guard kind != node.kind else { return }
+        if kind == .and, store.canConvertFolderToAnd(node.id) {
+            store.convertFolderToAnd(node.id)
+        } else if timersHere.isEmpty {
+            store.setNodeKind(node.id, to: kind)
+        } else {
+            pendingKind = kind
+        }
+    }
+
+    // MARK: Rows
+
+    /// Whether rows at this level own an editable color. Only top-level groups
+    /// (the rows shown at the top level) do; deeper rows inherit and are read-only.
+    private var rowsAreColorEditable: Bool { nodeID == nil }
+
+    /// One reorderable row: a folder (opens its own page), an editable timer, or
+    /// an option of a "pick one from each" folder.
+    @ViewBuilder
+    private func row(for child: TimerNode) -> some View {
+        let topKey = labels.first ?? child.label
+        if child.isGroup {
+            // The color well sits beside the link, not inside it, so it keeps
+            // its own taps.
+            HStack(spacing: 12) {
+                GroupColorControl(
+                    color: store.topLevelColor(topKey),
+                    onRecolor: rowsAreColorEditable ? { store.setTopLevelColor(child.label, to: $0) } : nil
+                )
+                NavigationLink(value: child.id) {
+                    FolderEditLabel(
+                        name: child.label,
+                        detail: child.kind == .and ? "pick one from each" : nil
+                    )
+                }
+            }
+        } else if isInsideAnd {
+            OptionEditRow(
+                node: child,
+                color: store.topLevelColor(topKey),
+                onRename: { store.renameNode(child.id, to: $0) },
+                isUsable: { store.canUseLabel($0, forGroup: false, under: nodeID, excluding: child.id) }
+            )
+        } else if let timer = store.timers.first(where: { $0.id == child.id }) {
             TimerEditRow(
                 timer: timer,
                 color: store.color(for: timer),
@@ -142,17 +308,76 @@ struct EditTimersView: View {
         }
     }
 
-    /// Two-way bridge from a top-level group's stored color to a `ColorPicker`.
-    private func topLevelColorBinding(_ key: String) -> Binding<Color> {
-        Binding(
-            get: { Color(store.topLevelColor(key)) },
-            set: { store.setTopLevelColor(key, to: TimerColor($0)) }
-        )
+    /// Deletes the swiped rows: a timer or an option at once, a folder after
+    /// confirming (it takes everything inside with it).
+    private func deleteChildren(at offsets: IndexSet) {
+        let swiped = offsets.filter { children.indices.contains($0) }.map { children[$0] }
+        for child in swiped {
+            if child.isGroup {
+                if child.children.isEmpty { store.removeNode(child.id) } else { groupToDelete = child }
+            } else if isInsideAnd {
+                store.removeNode(child.id)
+            } else {
+                store.removeTimer(child.id)
+            }
+        }
     }
 
-    /// The "Folder/Sub/" prefix that seeds the add field for `folder`.
-    private static func prefix(for folder: [String]) -> String {
-        folder.isEmpty ? "" : folder.joined(separator: "/") + "/"
+    // MARK: Timers made through a "pick one from each" folder
+
+    private var madeTimersSection: some View {
+        let made = timersHere
+        return Section {
+            if made.isEmpty {
+                Text("None yet")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(made) { timer in
+                Text(timer.path.components.dropFirst(labels.count).joined(separator: " › "))
+                    .accessibilityIdentifier("edit-made-\(timer.displayName)")
+            }
+            .onDelete { offsets in
+                for index in offsets where made.indices.contains(index) {
+                    store.removeTimer(made[index].id)
+                }
+            }
+        } header: {
+            Text("Timers made so far")
+        } footer: {
+            Text("A timer appears here the first time you pick that combination. Swipe one to forget it; its recorded time stays in History.")
+        }
+    }
+
+    // MARK: Adding
+
+    /// The "Folder/Sub/" prefix that seeds the add field for this folder.
+    private var pathPrefix: String {
+        labels.isEmpty ? "" : labels.joined(separator: "/") + "/"
+    }
+
+    private var addTimerSection: some View {
+        Section {
+            HStack {
+                TextField("Name or Folder/Name", text: $newTimerName)
+                    .autocorrectionDisabled()
+                    .onSubmit(addTimer)
+                Button("Add", action: addTimer)
+                    .disabled(!store.canAddTimer(named: newTimerName))
+            }
+        } header: {
+            Text("Add Timer")
+        } footer: {
+            if store.timerExists(atPath: newTimerName) {
+                Text("A timer named “\(TimerPath(newTimerName).rawValue)” already exists.")
+                    .foregroundStyle(.red)
+            } else if store.folderExists(atPath: newTimerName),
+                      TimerPath(newTimerName).components != labels {
+                // (Just this folder's own prefix is the untouched default:
+                // Add is disabled, but no message is needed.)
+                Text("“\(TimerPath(newTimerName).rawValue)” is a folder. Add a timer name after it.")
+                    .foregroundStyle(.red)
+            }
+        }
     }
 
     private func addTimer() {
@@ -160,17 +385,57 @@ struct EditTimersView: View {
         guard store.canAddTimer(named: newTimerName) else { return }
         store.addTimer(name: newTimerName)
         // Reset back to the folder prefix so you can add several in a row.
-        newTimerName = Self.prefix(for: folder)
+        newTimerName = pathPrefix
     }
 
-    /// Deletes the swiped rows. Folder rows are `deleteDisabled`, so in practice
-    /// only timer items reach here; the guard keeps it safe regardless.
-    private func deleteItems(at offsets: IndexSet) {
-        for index in offsets {
-            if case .timer(let timer) = items[index] {
-                store.removeTimer(timer.id)
+    private var addOptionSection: some View {
+        Section {
+            HStack {
+                TextField("Option name", text: $newOptionName)
+                    .autocorrectionDisabled()
+                    .onSubmit(addOption)
+                Button("Add Option", action: addOption)
+                    .disabled(!store.canUseLabel(newOptionName, forGroup: false, under: nodeID))
             }
+        } header: {
+            Text("Add Option")
         }
+    }
+
+    private func addOption() {
+        if store.addNode(label: newOptionName, kind: .leaf, under: nodeID) != nil {
+            newOptionName = ""
+        }
+    }
+
+    private func addGroupSection(title: String, placeholder: String, button: String, footer: String) -> some View {
+        Section {
+            HStack {
+                TextField(placeholder, text: $newGroupName)
+                    .autocorrectionDisabled()
+                    .onSubmit(addGroup)
+                Button(button, action: addGroup)
+                    .disabled(!store.canUseLabel(newGroupName, forGroup: true, under: nodeID))
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            Text(footer)
+        }
+    }
+
+    private func addGroup() {
+        if store.addNode(label: newGroupName, kind: .or, under: nodeID) != nil {
+            newGroupName = ""
+        }
+    }
+
+    /// Two-way bridge from a top-level group's stored color to a `ColorPicker`.
+    private func topLevelColorBinding(_ key: String) -> Binding<Color> {
+        Binding(
+            get: { Color(store.topLevelColor(key)) },
+            set: { store.setTopLevelColor(key, to: TimerColor($0)) }
+        )
     }
 }
 
@@ -199,22 +464,84 @@ private struct GroupColorControl: View {
     }
 }
 
-/// A draggable summary row for a subfolder in the Edit list. At the root its
-/// color is editable (it's a top-level group); deeper, it shows the inherited
-/// color read-only. To edit what's *inside* it, open the folder on the home
-/// screen and tap Edit there.
-private struct FolderEditRow: View {
+/// The name of a folder row in the Edit list (the row also carries the folder's
+/// color, and tapping it opens the folder's own page).
+private struct FolderEditLabel: View {
     let name: String
-    let color: TimerColor
-    var onRecolor: ((TimerColor) -> Void)?
+    /// A short note under the name ("pick one from each"), if any.
+    var detail: String?
 
     var body: some View {
-        HStack(spacing: 12) {
-            GroupColorControl(color: color, onRecolor: onRecolor)
+        VStack(alignment: .leading, spacing: 2) {
             Text(name)
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("edit-folder-\(name)")
+    }
+}
+
+/// The name field of the folder a page is about. Like ``TimerEditRow``, the
+/// text being typed is local, each change is offered to the store, and a name
+/// the store won't take (blank, containing "/", or a sibling folder's) is
+/// reverted when the field is left.
+private struct NodeNameField: View {
+    let label: String
+    let onRename: (String) -> Void
+    let isUsable: (String) -> Bool
+
+    @State private var text: String
+    @FocusState private var isFocused: Bool
+
+    init(label: String, onRename: @escaping (String) -> Void, isUsable: @escaping (String) -> Bool) {
+        self.label = label
+        self.onRename = onRename
+        self.isUsable = isUsable
+        _text = State(initialValue: label)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TextField("Name", text: $text)
+                .autocorrectionDisabled()
+                .focused($isFocused)
+                .onChange(of: text) { _, newValue in
+                    onRename(newValue)
+                }
+            if !isUsable(text) {
+                Text(text.contains("/") ? "A name here can't contain “/”." : "That name can't be used here.")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused, !isUsable(text) { text = label }
+        }
+        // Renamed from elsewhere (the Home screen's long press).
+        .onChange(of: label) { _, newLabel in
+            if !isFocused { text = newLabel }
+        }
+    }
+}
+
+/// One option of a "pick one from each" folder: its inherited color and an
+/// editable name.
+private struct OptionEditRow: View {
+    let node: TimerNode
+    let color: TimerColor
+    let onRename: (String) -> Void
+    let isUsable: (String) -> Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            GroupColorControl(color: color, onRecolor: nil)
+            NodeNameField(label: node.label, onRename: onRename, isUsable: isUsable)
+        }
+        .accessibilityIdentifier("edit-option-\(node.label)")
     }
 }
 

@@ -293,6 +293,17 @@ public struct TimerTree: Codable, Equatable {
     /// one choice leads to the next. Picks that don't fit (a node that isn't on
     /// offer) end the walk where it stands.
     public func walk(_ picks: [UUID]) -> TreeWalk {
+        follow(picks).walk
+    }
+
+    /// How many of `picks`, from the first, ``walk(_:)`` can follow. Fewer than
+    /// all of them means the rest no longer fit the tree (a node was removed or
+    /// moved since they were made).
+    public func followablePickCount(_ picks: [UUID]) -> Int {
+        follow(picks).used
+    }
+
+    private func follow(_ picks: [UUID]) -> (walk: TreeWalk, used: Int) {
         // Nodes still to be dealt with; the last is next. `nil` is the top.
         var pending: [TimerNode?] = [nil]
         var leaves: [UUID] = []
@@ -320,12 +331,12 @@ public struct TimerTree: Codable, Equatable {
             }
             guard nextPick < picks.count,
                   let chosen = options.first(where: { $0.id == picks[nextPick] }) else {
-                return .choosing(options: options, parent: current, insideAnd: insideAnd)
+                return (.choosing(options: options, parent: current, insideAnd: insideAnd), nextPick)
             }
             nextPick += 1
             pending.append(chosen)
         }
-        return .complete(leaves: leaves, andEntryPick: andEntryPick)
+        return (.complete(leaves: leaves, andEntryPick: andEntryPick), nextPick)
     }
 
     // MARK: Changing the tree

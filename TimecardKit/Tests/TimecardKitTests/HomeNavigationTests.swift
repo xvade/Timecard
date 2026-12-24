@@ -2,6 +2,8 @@ import XCTest
 @testable import TimecardKit
 
 final class BrowseTrailTests: XCTestCase {
+    private let work = UUID(), meetings = UUID(), standup = UUID()
+
     func testStartsAtHomeWithNothingToUndo() {
         let trail = BrowseTrail()
         XCTAssertEqual(trail.current, .home)
@@ -12,14 +14,14 @@ final class BrowseTrailTests: XCTestCase {
     func testBackUndoesFolderOpensAndPageTurnsOneAtATime() {
         var trail = BrowseTrail()
         trail.showMore(pageCount: 3)                 // root, page 2
-        trail.open(["Work"])                         // Work, page 1
+        trail.open([work])                         // Work, page 1
         trail.showMore(pageCount: 2)                 // Work, page 2
-        XCTAssertEqual(trail.current, BrowseLocation(folder: ["Work"], page: 1))
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [work], page: 1))
 
         trail.goBack()
-        XCTAssertEqual(trail.current, BrowseLocation(folder: ["Work"], page: 0))
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [work], page: 0))
         trail.goBack()
-        XCTAssertEqual(trail.current, BrowseLocation(folder: [], page: 1),
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [], page: 1),
                        "leaving a folder returns to the page it was opened from")
         trail.goBack()
         XCTAssertEqual(trail.current, .home)
@@ -58,11 +60,36 @@ final class BrowseTrailTests: XCTestCase {
 
     func testHomeForgetsTheTrail() {
         var trail = BrowseTrail()
-        trail.open(["Work"])
-        trail.open(["Work", "Meetings"])
+        trail.open([work])
+        trail.open([work, meetings])
         trail.goHome()
         XCTAssertTrue(trail.isAtHome)
         XCTAssertFalse(trail.canGoBack)
+    }
+
+    func testGoBackToPickCountReturnsToTheListAPickWasMadeFrom() {
+        var trail = BrowseTrail()
+        trail.showMore(pageCount: 3)                 // top, page 1
+        trail.open([work])                           // the pick that entered an "and" node
+        trail.open([work, meetings])
+        trail.showMore(pageCount: 2)
+        trail.open([work, meetings, standup])
+        trail.goBack(toPickCount: 0)
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [], page: 1))
+        XCTAssertTrue(trail.canGoBack, "the page turn before it can still be undone")
+        trail.goBack(toPickCount: -3)
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [], page: 1))
+    }
+
+    func testGoBackToPickCountKeepsShallowerSteps() {
+        var trail = BrowseTrail()
+        trail.open([work])
+        trail.open([work, meetings])
+        trail.open([work, meetings, standup])
+        trail.goBack(toPickCount: 1)
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [work], page: 0))
+        trail.goBack(toPickCount: 5)
+        XCTAssertEqual(trail.current, BrowseLocation(picks: [work], page: 0))
     }
 }
 

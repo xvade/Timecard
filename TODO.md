@@ -29,7 +29,20 @@ first pass had been made against the older `main`.
 - [x] export the full json (make exporting the full json an option in addition to exporting the csv, we'll move to just exporting the json eventually)
     - Done as **Export JSON…** in the Data menu, beside **Export…** (the folder of three CSVs from 6b96dc7). The JSON is the complete timecard document (timers, colors, order, runs, the running timer), the same one Restore reads.
     - [ ] Open question: moods and locations are not in it (they live in their own CSV files). They would have to move into the JSON before the CSV export can be dropped.
-- [ ] rearrange data. timers should be stored in an and-or tree. The root of it should be an or, in the sense that you pick "school OR admin OR ... OR misc". And nodes are useful for things like picking from a list of classes AND a list of activities one does in those classes (homework, lecture, exam, etc). When the user taps on an or node, they should see their choices, with the leftmost child presented first and rightmost last. When they tap on an and node, they should immediately enter the leftmost node associated with the and. Once they've satisfied that node, they should be displayed choices for the next leftmost node, and so on. These instructions might be unclear. Please seek clarification from me as necessary.
+- [x] rearrange data. timers should be stored in an and-or tree. The root of it should be an or, in the sense that you pick "school OR admin OR ... OR misc". And nodes are useful for things like picking from a list of classes AND a list of activities one does in those classes (homework, lecture, exam, etc). When the user taps on an or node, they should see their choices, with the leftmost child presented first and rightmost last. When they tap on an and node, they should immediately enter the leftmost node associated with the and. Once they've satisfied that node, they should be displayed choices for the next leftmost node, and so on. These instructions might be unclear. Please seek clarification from me as necessary.
+    - Done. The tree is what is stored (file version 2); folders are "or" nodes; a folder can be switched to "pick one from each" (an "and" node) in Edit. On Home, tapping an "and" node shows its first list at once, then the next; after the last pick the timer starts (your answer) and the grid goes back to where the node was tapped. Each combination is its own timer (your answer), made the first time it is picked.
+    - Your existing data: the old file is converted the first time this build opens it. Every folder becomes a "pick one" folder and every timer keeps its id, so nothing looks different until you change a folder's kind. An untouched copy of the old file is kept next to it (`timecard-v1-<date>-<time>.json`, visible in Files › On My iPhone › Timecard).
+    - To make a folder like `school` ask for class and activity: Edit › school › "When tapped" › "Pick one from each". If it is a folder of folders that hold only timers (`school/lecture/CSE 312` …), every timer is kept with its history, and the two lists are called "Choice 1" and "Choice 2" until you rename them (drag to change which is asked first).
+    - Decided without asking (you were asleep), easy to change:
+        - a timer made through "pick one from each" is named `school/CSE 312/lecture`: the lists' own names ("class", "activity") are not part of it
+        - nothing on Home says which list you are picking from (you asked for no path indicator); the options the running timer was made of are outlined
+        - an option is only part of a timer, so its button reads `choice-…` to tests and is not searchable until a combination with it has been picked once
+        - History's Change Timer picker shows a "pick one from each" folder as a folder of the combinations made so far; a new combination has to be picked on Home first
+        - changing a folder's kind any other way (not a folder of folders) asks first, because its timers stop being timers; changing back brings them back
+        - color is still per top-level group (the review suggested a color per node)
+        - folders made with the new Add Folder button can be empty and stay; a folder made by typing a path still goes away with its last timer
+        - deleting a folder is now possible from Edit (swipe); it asks first unless the folder is empty
+    - Not done: a run still names one timer id (the combination's), not the list of picks; a deleted timer's runs stay in History by name, as before.
 - [x] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
     - `main` already draws a running timer under a minute old as a full minute (488a5c5) and makes the running block editable (985342d). A minute is still only a sliver when zoomed out (under half a point at the smallest zoom).
     - Done: the running block is at least 44 points tall at any zoom, by extending the hours it is drawn across past "now" (2 h 45 min at the smallest zoom). Its label keeps the real elapsed time, and selected it keeps that height.
@@ -108,10 +121,12 @@ Open, performance and upkeep:
 
 For the and-or tree (what the new model should make impossible):
 
-- [ ] nodes with a stable id, one parent, an ordered child list and their own optional color; renaming changes a label only, moving is a separate operation
-- [ ] runs reference node ids only (a run through an "and" node needs a list of chosen node ids, not one `timerID`); deleting a node that has history archives it
+- [x] nodes with a stable id, one parent, an ordered child list; renaming changes a label only (`renameNode`), moving is a separate operation
+    - not done: a color per node (color stays per top-level group)
+- [ ] runs reference node ids only; deleting a node that has history archives it
+    - not done, on purpose: you chose "each combination is a timer", so a run keeps one `timerID`; the combination records which options it is made of
 - [ ] one kit function for every run insert and edit, keeping runs sorted and rejecting overlaps
-- [ ] bump `schemaVersion`, and keep an untouched copy of the v1 file before converting
+- [x] bump `schemaVersion`, and keep an untouched copy of the v1 file before converting
 
 ## Noticed while reading the repo (added by Claude, not yet prioritized)
 

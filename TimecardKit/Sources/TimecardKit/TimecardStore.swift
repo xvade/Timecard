@@ -727,6 +727,12 @@ public final class TimecardStore: ObservableObject {
         data.tree.walk(picks)
     }
 
+    /// How many of `picks` still fit the tree (see
+    /// ``TimerTree/followablePickCount(_:)``).
+    public func followablePickCount(_ picks: [UUID]) -> Int {
+        data.tree.followablePickCount(picks)
+    }
+
     /// The timer a complete set of picked `leaves` stands for, if it exists: the
     /// leaf itself for a plain timer, or the combination already made of exactly
     /// those leaves.
@@ -739,6 +745,15 @@ public final class TimecardStore: ObservableObject {
             id = data.combinations.first { Set($0.leaves) == picked }?.id
         }
         return id.flatMap { id in data.timers.first { $0.id == id } }
+    }
+
+    /// The leaves the timer with `id` is made of: the picks of a combination, or
+    /// the timer's own leaf. Empty for an unknown id.
+    public func leaves(ofTimer id: UUID) -> Set<UUID> {
+        if let combination = data.combinations.first(where: { $0.id == id }) {
+            return Set(combination.leaves)
+        }
+        return data.timers.contains { $0.id == id } ? [id] : []
     }
 
     /// Starts the timer that the picked `leaves` stand for, creating it the first

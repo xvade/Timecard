@@ -37,8 +37,35 @@ enum UITestSupport {
     static func launchSeed() -> TimecardData {
         switch ProcessInfo.processInfo.environment["UITEST_SEED"] {
         case "crowdedRoot": return crowdedRootSeed()
+        case "andTree": return andTreeSeed()
         default: return seed()
         }
+    }
+
+    /// A tree with an "and" node, for the pick-through flow and the editor:
+    /// `School` asks for a class and then an activity; `Projects` is a plain
+    /// folder of folders (the shape the editor can turn into an "and" node
+    /// keeping its timers); `Lunch` is a plain timer. Nothing has been recorded.
+    static func andTreeSeed(now: Date = Date()) -> TimecardData {
+        func leaf(_ label: String) -> TimerNode { TimerNode(label: label, kind: .leaf, createdAt: now) }
+        func group(_ label: String, _ kind: TimerNode.Kind, _ children: [TimerNode]) -> TimerNode {
+            TimerNode(label: label, kind: kind, children: children, createdAt: now)
+        }
+        let tree = TimerTree(roots: [
+            group("School", .and, [
+                group("class", .or, [leaf("CSE 312"), leaf("MATH 126")]),
+                group("activity", .or, [leaf("lecture"), leaf("homework"), leaf("exam")]),
+            ]),
+            group("Projects", .or, [
+                group("Alpha", .or, [leaf("design"), leaf("build")]),
+                group("Beta", .or, [leaf("design")]),
+            ]),
+            leaf("Lunch"),
+        ])
+        return TimecardData(
+            tree: tree,
+            topLevelColors: ["School": .presets[0], "Projects": .presets[1], "Lunch": .presets[2]]
+        )
     }
 
     /// A root crowded enough to scroll, ending in a folder ("Solo") that holds a

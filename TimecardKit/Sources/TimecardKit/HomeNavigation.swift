@@ -1,27 +1,30 @@
 import Foundation
 
-/// Where the Home grid is: which folder, and which page of it.
+/// Where the Home grid is: what has been picked so far, and which page of the
+/// resulting list is showing.
 public struct BrowseLocation: Equatable {
-    /// Folder path components; empty is the root.
-    public var folder: [String]
-    /// Zero-based page within the folder.
+    /// The ids of the tree nodes tapped to get here, in order; empty is the top
+    /// of the tree. (What they lead to is ``TimerTree/walk(_:)``'s business: a
+    /// folder's contents, or the next choice of an "and" node.)
+    public var picks: [UUID]
+    /// Zero-based page within that list.
     public var page: Int
 
-    public init(folder: [String] = [], page: Int = 0) {
-        self.folder = folder
+    public init(picks: [UUID] = [], page: Int = 0) {
+        self.picks = picks
         self.page = page
     }
 
-    /// The first page of the root: where Home starts and where the home
+    /// The first page of the top level: where Home starts and where the home
     /// button returns to.
     public static let home = BrowseLocation()
 }
 
 /// The steps taken through the Home grid since it was last at home, so the
-/// back button can undo them one at a time: opening a folder and turning a
-/// page are each one step.
+/// back button can undo them one at a time: making a pick (opening a folder, or one
+/// choice of an "and" node) and turning a page are each one step.
 ///
-/// The grid doesn't scroll. A folder with more items than fit is split into
+/// The grid doesn't scroll. A list with more items than fit is split into
 /// pages, and the "more" button moves to the next one, wrapping to the first
 /// after the last.
 public struct BrowseTrail: Equatable {
@@ -39,17 +42,27 @@ public struct BrowseTrail: Equatable {
     /// undo (the home button would do nothing).
     public var isAtHome: Bool { steps == [.home] }
 
-    /// Opens `folder`, on its first page.
-    public mutating func open(_ folder: [String]) {
-        steps.append(BrowseLocation(folder: folder, page: 0))
+    /// Shows what `picks` lead to, on its first page.
+    public mutating func open(_ picks: [UUID]) {
+        steps.append(BrowseLocation(picks: picks, page: 0))
     }
 
-    /// Moves to the next page of the current folder, wrapping to the first
-    /// after the last. Does nothing when the folder fits on one page.
+    /// Moves to the next page of the current list, wrapping to the first
+    /// after the last. Does nothing when the list fits on one page.
     public mutating func showMore(pageCount: Int) {
         guard pageCount > 1 else { return }
         let page = min(current.page, pageCount - 1)
-        steps.append(BrowseLocation(folder: current.folder, page: (page + 1) % pageCount))
+        steps.append(BrowseLocation(picks: current.picks, page: (page + 1) % pageCount))
+    }
+
+    /// Undoes steps until no more than `pickCount` picks are left: back to the
+    /// list (and the page of it) that pick number `pickCount` was made from.
+    /// Used when the last choice of an "and" node has been made, to return to
+    /// where that node was tapped.
+    public mutating func goBack(toPickCount pickCount: Int) {
+        while steps.count > 1, current.picks.count > max(0, pickCount) {
+            steps.removeLast()
+        }
     }
 
     /// Undoes the last step. Does nothing at the start of the trail.
