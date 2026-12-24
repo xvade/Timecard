@@ -22,6 +22,10 @@ timer to switch to it, and export your history as CSV to your laptop.
   timer runs at a time), each labeled with the timer's name when it's tall
   enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
   upper-right corner whenever that name is — and the in-progress run shows live.
+  The running block is the one exception to "real duration": it is never drawn
+  less than 44 points tall, at any zoom, so it can always be tapped. A timer
+  that hasn't run long enough to fill that height extends past the "now" line
+  into the empty future; its label still gives the time it has actually run.
   A run that crosses midnight stays a **single block**, with the day boundary
   drawn as a line through it (not split into one block per day). It opens
   scrolled to "now." A

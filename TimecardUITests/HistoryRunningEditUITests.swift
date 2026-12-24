@@ -37,6 +37,31 @@ final class HistoryRunningEditUITests: XCTestCase {
                        "the running run should NOT have an end handle")
     }
 
+    /// Zoomed all the way out, the 20-minute running block would be about five
+    /// points tall. It is drawn at a tappable height instead, and tapping it
+    /// still opens it for editing.
+    func testRunningBlockStaysTappableWhenZoomedAllTheWayOut() throws {
+        let app = launchedApp()
+        let reading = runningBlock(app)
+        XCTAssertTrue(reading.waitForExistence(timeout: 10))
+
+        let timeline = app.scrollViews.firstMatch
+        for _ in 0..<4 { timeline.pinch(withScale: 0.3, velocity: -2.0) }
+        XCTAssertTrue(reading.waitForExistence(timeout: 3), "the running block should still be on screen")
+        add(screenshot(app, name: "running-block-zoomed-out"))
+        XCTAssertGreaterThanOrEqual(reading.frame.height, 43.5,
+                                    "the running block keeps a tappable height at the smallest zoom")
+        XCTAssertFalse(reading.label.contains("2h"),
+                       "its label gives the 20 minutes it has run, not the hours it is drawn across (\(reading.label))")
+
+        reading.tap()
+        let editingBlock = app.descendants(matching: .any)["editing-block"]
+        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3),
+                      "tapping the zoomed-out running block should enter edit mode")
+        XCTAssertGreaterThanOrEqual(editingBlock.frame.height, 43.5, "selected, it keeps that height")
+        add(screenshot(app, name: "running-block-zoomed-out-editing"))
+    }
+
     func testDeletingRunningTimerStopsIt() throws {
         let app = launchedApp()
 

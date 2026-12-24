@@ -523,7 +523,9 @@ private struct TimelineContent: View {
                     if intersectsVisible(top: top, height: height) {
                         EventBlock(
                             timerName: run.timerName,
-                            duration: run.duration,
+                            // The running block may be drawn longer than it has
+                            // run (to stay tappable); its label gives the real time.
+                            duration: run.isInProgress ? max(0, now.timeIntervalSince(run.start)) : run.duration,
                             isInProgress: run.isInProgress,
                             color: blockColor(timerID: run.timerID, name: run.timerName),
                             width: blockWidth,
@@ -582,6 +584,8 @@ private struct TimelineContent: View {
                     lowerBound: bounds.lower,
                     upperBound: nil,
                     editableEnd: false,
+                    // Selected, it is drawn as tall as it was when tapped.
+                    minimumHeight: CGFloat(HistoryLayout.minimumInProgressDisplayPoints),
                     onCommit: onCommitEdit,
                     onDismiss: onDismissEdit,
                     onHandleDragChanged: onHandleDragChanged,
@@ -600,6 +604,8 @@ private struct TimelineContent: View {
     private var timelineRuns: [TimelineRun] {
         HistoryLayout.timelineRuns(
             from: store.entries, activeRun: store.activeRun, now: now,
+            // The running block stays tall enough to tap at any zoom.
+            minimumInProgressDuration: HistoryLayout.minimumInProgressDisplayDuration(hourHeight: Double(hourHeight)),
             notBefore: earliestDay, calendar: calendar
         )
     }
@@ -834,6 +840,9 @@ private struct EditingOverlay: View {
     /// Whether the end is editable. `false` for the live run, whose end is always
     /// "now": then only the start handle is shown and the end stays pinned.
     let editableEnd: Bool
+    /// The least height the bright block is drawn at. The running run keeps its
+    /// tappable minimum here; its real span (`start`…`end`) is unaffected.
+    let minimumHeight: CGFloat
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
     /// Reports when a handle drag begins/ends so the timeline can suspend
@@ -850,7 +859,7 @@ private struct EditingOverlay: View {
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
          initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
-         editableEnd: Bool,
+         editableEnd: Bool, minimumHeight: CGFloat = 4,
          onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void,
          onHandleDragChanged: @escaping (Bool) -> Void,
          onShowDetails: @escaping (UUID) -> Void) {
@@ -859,7 +868,7 @@ private struct EditingOverlay: View {
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
         self.lowerBound = lowerBound; self.upperBound = upperBound
-        self.editableEnd = editableEnd
+        self.editableEnd = editableEnd; self.minimumHeight = minimumHeight
         self.onCommit = onCommit; self.onDismiss = onDismiss
         self.onHandleDragChanged = onHandleDragChanged; self.onShowDetails = onShowDetails
         _start = State(initialValue: initialStart)
@@ -875,6 +884,7 @@ private struct EditingOverlay: View {
     var body: some View {
         let topY = y(start)
         let botY = y(end)
+        let blockHeight = max(minimumHeight, botY - topY)
         ZStack(alignment: .topLeading) {
             // Dim everything; tap to leave edit mode.
             Color.black.opacity(0.5)
@@ -885,7 +895,7 @@ private struct EditingOverlay: View {
 
             // The run, bright, on top of the dim.
             VStack(alignment: .leading, spacing: 0) {
-                if botY - topY >= 16 {
+                if blockHeight >= 16 {
                     Text(name)
                         .font(.caption).fontWeight(.semibold)
                         .foregroundStyle(textColor)
@@ -894,7 +904,7 @@ private struct EditingOverlay: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(width: blockWidth, height: max(4, botY - topY), alignment: .topLeading)
+            .frame(width: blockWidth, height: blockHeight, alignment: .topLeading)
             .background(color)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .offset(x: gutterWidth, y: topY)

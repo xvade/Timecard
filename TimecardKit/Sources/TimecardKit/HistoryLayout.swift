@@ -73,6 +73,23 @@ public enum HistoryLayout {
     /// duration on stop is unaffected.
     public static let minimumInProgressDisplayDuration: TimeInterval = 60
 
+    /// The smallest height, in points, the running block is drawn at: the
+    /// standard minimum for something meant to be tapped.
+    public static let minimumInProgressDisplayPoints: Double = 44
+
+    /// How long an in-progress run must be drawn so that it is at least
+    /// `minimumPoints` tall at a zoom of `hourHeight` points per hour, and never
+    /// less than ``minimumInProgressDisplayDuration``. Zoomed out to 16 points an
+    /// hour, 44 points is 2 h 45 min: a timer started a minute ago is drawn that
+    /// long (past "now", into the empty future) so it can still be tapped.
+    public static func minimumInProgressDisplayDuration(
+        hourHeight: Double,
+        minimumPoints: Double = minimumInProgressDisplayPoints
+    ) -> TimeInterval {
+        guard hourHeight > 0 else { return minimumInProgressDisplayDuration }
+        return max(minimumInProgressDisplayDuration, minimumPoints / hourHeight * 3600)
+    }
+
     /// The end an in-progress run should be drawn to: `now`, but never less than
     /// ``minimumInProgressDisplayDuration`` after it started.
     private static func displayEnd(

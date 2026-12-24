@@ -93,6 +93,42 @@ final class HistoryLayoutTests: XCTestCase {
         XCTAssertEqual(runs[0].duration, 60)
     }
 
+    func testMinimumDisplayDurationGrowsAsTheTimelineIsZoomedOut() {
+        // 44 points at 16 points an hour is 2 h 45 min.
+        XCTAssertEqual(HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 16), 2.75 * 3600, accuracy: 0.001)
+        // At 60 points an hour, 44 minutes.
+        XCTAssertEqual(HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 60), 44 * 60, accuracy: 0.001)
+        // At the app's largest zoom (2400 points an hour) a minute is 40 points,
+        // so the minimum is still a little over a minute.
+        XCTAssertEqual(HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 2400), 66, accuracy: 0.001)
+        // Where 44 points would be less than a minute, the one-minute floor holds.
+        XCTAssertEqual(HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 3600), 60)
+        // A zoom that hasn't been measured yet must not divide by zero.
+        XCTAssertEqual(HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 0), 60)
+    }
+
+    func testRunningBlockIsTappableHeightAtEveryZoom() {
+        let run = ActiveRun(timerID: UUID(), timerName: "Work", startedAt: at(2026, 6, 6, 16))
+        let now = at(2026, 6, 6, 16).addingTimeInterval(5 * 60)
+        for hourHeight in [16.0, 40, 60, 240, 2400] {
+            let runs = HistoryLayout.timelineRuns(
+                from: [], activeRun: run, now: now,
+                minimumInProgressDuration: HistoryLayout.minimumInProgressDisplayDuration(hourHeight: hourHeight),
+                calendar: calendar
+            )
+            let points = runs[0].duration / 3600 * hourHeight
+            XCTAssertGreaterThanOrEqual(points, 44 - 0.001, "at \(hourHeight) points an hour")
+            XCTAssertEqual(runs[0].start, run.startedAt, "the block still starts where the run started")
+        }
+        // A run already taller than the minimum is drawn at its real length.
+        let long = HistoryLayout.timelineRuns(
+            from: [], activeRun: run, now: at(2026, 6, 6, 20),
+            minimumInProgressDuration: HistoryLayout.minimumInProgressDisplayDuration(hourHeight: 60),
+            calendar: calendar
+        )
+        XCTAssertEqual(long[0].duration, 4 * 3600)
+    }
+
     func testActiveRunPastAMinuteIsNotPadded() {
         // Once past a minute the block simply ends at now (no padding).
         let run = ActiveRun(timerID: UUID(), timerName: "Work", startedAt: at(2026, 6, 6, 16))
