@@ -17,6 +17,16 @@ public protocol TimecardStorage {
     /// not be loaded, so the unreadable original is never destroyed. Does
     /// nothing when nothing is stored.
     func setAsideStoredData() throws
+    /// Keeps an untouched copy of whatever is currently stored, beside it,
+    /// leaving the original in place. `tag` says what the copy is (`"v1"` for a
+    /// file about to be rewritten in a newer shape). Does nothing when nothing
+    /// is stored.
+    func keepCopyOfStoredData(tag: String) throws
+}
+
+public extension TimecardStorage {
+    /// Storage with nothing on disk has nothing to copy.
+    func keepCopyOfStoredData(tag: String) throws {}
 }
 
 // MARK: - File storage
@@ -57,15 +67,24 @@ public final class FileTimecardStorage: TimecardStorage {
     /// itself (so it stays visible in the Files app).
     public func setAsideStoredData() throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.moveItem(at: url, to: sibling(tagged: "unreadable"))
+    }
+
+    /// Copies the file to `<name>-<tag>-<yyyyMMdd-HHmmss>.<ext>` beside itself.
+    public func keepCopyOfStoredData(tag: String) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.copyItem(at: url, to: sibling(tagged: tag))
+    }
+
+    private func sibling(tagged tag: String) -> URL {
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyyMMdd-HHmmss"
         let name = url.deletingPathExtension().lastPathComponent
-            + "-unreadable-" + stamp.string(from: Date())
-        let destination = url.deletingLastPathComponent()
+            + "-" + tag + "-" + stamp.string(from: Date())
+        return url.deletingLastPathComponent()
             .appendingPathComponent(name)
             .appendingPathExtension(url.pathExtension)
-        try FileManager.default.moveItem(at: url, to: destination)
     }
 }
 
@@ -98,6 +117,13 @@ public final class InMemoryTimecardStorage: TimecardStorage {
         if let saveError { throw saveError }
         stored = data
         saveCount += 1
+    }
+
+    /// The tags ``keepCopyOfStoredData(tag:)`` was called with.
+    public private(set) var keptCopies: [String] = []
+
+    public func keepCopyOfStoredData(tag: String) throws {
+        keptCopies.append(tag)
     }
 
     public func setAsideStoredData() throws {

@@ -192,10 +192,32 @@ public enum TimecardDataError: LocalizedError, Equatable {
 /// have changed in ways this build would silently discard.
 public struct TimecardData: Codable, Equatable {
     /// Bump this when the on-disk shape changes in a way that needs migration.
-    public static let currentSchemaVersion = 1
+    ///
+    /// - 1: timers were a flat list of path names (`Work/Meetings/Standup`);
+    ///   folders were derived from the paths.
+    /// - 2: timers are stored as an and-or tree (``tree``), with the timers made
+    ///   through "and" nodes in ``combinations``. The flat list is still written
+    ///   (as `timers`) for anything that reads the file without knowing the tree,
+    ///   but it is derived and ignored on load.
+    public static let currentSchemaVersion = 2
 
+    /// The version of the file this document was read from (or the current one
+    /// for a document made in memory). It is always *written* as the current
+    /// version.
     public var schemaVersion: Int
-    public var timers: [TimerDefinition]
+    /// The and-or tree the timers are stored in: the source of truth for which
+    /// timers exist, what they are called and how they are arranged.
+    public var tree: TimerTree {
+        didSet { timers = tree.timers(combinations: combinations) }
+    }
+    /// The timers made of several picks through an "and" node.
+    public var combinations: [TimerCombination] {
+        didSet { timers = tree.timers(combinations: combinations) }
+    }
+    /// Every timer the tree defines, in display order, each named by its full
+    /// path. Derived from ``tree`` and ``combinations``; kept up to date
+    /// whenever either changes.
+    public private(set) var timers: [TimerDefinition]
     /// Completed runs, conventionally kept in start order.
     public var entries: [TimeEntry]
     /// The run in progress, or `nil` when idle.
@@ -210,24 +232,46 @@ public struct TimecardData: Codable, Equatable {
 
     public init(
         schemaVersion: Int = currentSchemaVersion,
-        timers: [TimerDefinition] = [],
+        tree: TimerTree,
+        combinations: [TimerCombination] = [],
         entries: [TimeEntry] = [],
         activeRun: ActiveRun? = nil,
         topLevelColors: [String: TimerColor] = [:]
     ) {
         self.schemaVersion = schemaVersion
-        self.timers = timers
+        self.tree = tree
+        self.combinations = combinations
+        self.timers = tree.timers(combinations: combinations)
         self.entries = entries
         self.activeRun = activeRun
         self.topLevelColors = topLevelColors
     }
 
+    /// A document whose tree is built from a flat list of path-named timers
+    /// (folders become "or" nodes): how a version 1 file is read, and the short
+    /// way to describe plain data.
+    public init(
+        schemaVersion: Int = currentSchemaVersion,
+        timers: [TimerDefinition] = [],
+        entries: [TimeEntry] = [],
+        activeRun: ActiveRun? = nil,
+        topLevelColors: [String: TimerColor] = [:]
+    ) {
+        self.init(
+            schemaVersion: schemaVersion,
+            tree: TimerTree(timers: timers),
+            entries: entries,
+            activeRun: activeRun,
+            topLevelColors: topLevelColors
+        )
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timers, entries, activeRun, topLevelColors
+        case schemaVersion, tree, combinations, timers, entries, activeRun, topLevelColors
     }
 
     /// `true` when there is nothing in the document at all.
-    public var isEmpty: Bool { timers.isEmpty && entries.isEmpty && activeRun == nil }
+    public var isEmpty: Bool { tree.isEmpty && entries.isEmpty && activeRun == nil }
 
     /// Decodes a file the user picked to restore from. Unlike a plain decode
     /// this rejects a document with nothing in it, since any JSON object decodes
@@ -257,9 +301,33 @@ public struct TimecardData: Codable, Equatable {
         guard schemaVersion <= Self.currentSchemaVersion else {
             throw TimecardDataError.newerSchema(found: schemaVersion, supported: Self.currentSchemaVersion)
         }
-        timers = try container.decodeIfPresent([TimerDefinition].self, forKey: .timers) ?? []
+        if let stored = try container.decodeIfPresent(TimerTree.self, forKey: .tree) {
+            tree = stored
+            combinations = try container.decodeIfPresent([TimerCombination].self, forKey: .combinations) ?? []
+        } else {
+            // A file from before the tree (or one written by a tool that only
+            // knows the flat list): build the tree from the path names.
+            let flat = try container.decodeIfPresent([TimerDefinition].self, forKey: .timers) ?? []
+            tree = TimerTree(timers: flat)
+            combinations = []
+        }
+        timers = tree.timers(combinations: combinations)
         entries = try container.decodeIfPresent([TimeEntry].self, forKey: .entries) ?? []
         activeRun = try container.decodeIfPresent(ActiveRun.self, forKey: .activeRun)
         topLevelColors = try container.decodeIfPresent([String: TimerColor].self, forKey: .topLevelColors) ?? [:]
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        // Whatever version this was read from, what is written is the current shape.
+        try container.encode(Self.currentSchemaVersion, forKey: .schemaVersion)
+        try container.encode(tree, forKey: .tree)
+        try container.encode(combinations, forKey: .combinations)
+        // Derived, and ignored on load: written so the file can still be read as
+        // a flat list of timers (older builds, the Toggl scripts, a spreadsheet).
+        try container.encode(timers, forKey: .timers)
+        try container.encode(entries, forKey: .entries)
+        try container.encodeIfPresent(activeRun, forKey: .activeRun)
+        try container.encode(topLevelColors, forKey: .topLevelColors)
     }
 }

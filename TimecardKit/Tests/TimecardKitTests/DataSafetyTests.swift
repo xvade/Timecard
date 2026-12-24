@@ -177,7 +177,7 @@ final class ReloadTests: XCTestCase {
         let storage = InMemoryTimecardStorage(initial: saved)
         let store = TimecardStore(storage: storage)
         var changed = saved
-        changed.timers.append(TimerDefinition(name: "Work2"))
+        changed.tree.insertLeaf(TimerNode(label: "Work2", kind: .leaf), inGroupAt: [])
         changed.topLevelColors["Work2"] = .presets[1]
         try storage.save(changed)
 
@@ -288,12 +288,12 @@ final class FileTimecardStorageTests: XCTestCase {
     }
 
     func testAFileFromANewerVersionIsRefusedAndLeftAlone() throws {
-        let newer = Data(#"{"schemaVersion":2,"tree":{"kind":"or"},"timers":[]}"#.utf8)
+        let newer = Data(#"{"schemaVersion":3,"forest":{"kind":"or"},"timers":[]}"#.utf8)
         try newer.write(to: url)
 
         let store = TimecardStore(storage: FileTimecardStorage(url: url))
         XCTAssertEqual(store.loadError as? TimecardDataError,
-                       .newerSchema(found: 2, supported: TimecardData.currentSchemaVersion))
+                       .newerSchema(found: 3, supported: TimecardData.currentSchemaVersion))
         store.autosave()
         XCTAssertEqual(try Data(contentsOf: url), newer)
     }

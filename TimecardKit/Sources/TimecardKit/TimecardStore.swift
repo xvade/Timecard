@@ -66,7 +66,27 @@ public final class TimecardStore: ObservableObject {
             self.loadError = error
         }
         // Bridge older files (per-timer colors) into the top-level group colors.
-        if loadError == nil { migrateGroupColorsIfNeeded() }
+        if loadError == nil {
+            // The copy of an older file must be taken before anything saves.
+            upgradeSchemaIfNeeded()
+            migrateGroupColorsIfNeeded()
+        }
+    }
+
+    /// A file from an older schema version was just read: it has already been
+    /// converted in memory (see ``TimecardData``), so keep an untouched copy of
+    /// the file as it was and save it in the current shape.
+    private func upgradeSchemaIfNeeded() {
+        guard loadError == nil, data.schemaVersion < TimecardData.currentSchemaVersion else { return }
+        do {
+            try storage.keepCopyOfStoredData(tag: "v\(data.schemaVersion)")
+        } catch {
+            // The conversion loses nothing (the flat timer list is still
+            // written), so it goes ahead; say that the copy wasn't kept.
+            lastBackupError = error
+        }
+        data.schemaVersion = TimecardData.currentSchemaVersion
+        persist()
     }
 
     // MARK: Recovering from a failed load
@@ -104,6 +124,7 @@ public final class TimecardStore: ObservableObject {
         // Don't republish an unchanged document: every view would redraw.
         if wasNotLoaded || loaded != data {
             data = loaded
+            upgradeSchemaIfNeeded()
             migrateGroupColorsIfNeeded()
         }
         return true
@@ -131,6 +152,9 @@ public final class TimecardStore: ObservableObject {
             loadError = nil
         }
         data = newData
+        // A restored file is the user's own copy of the older shape; it is
+        // simply saved in the current one.
+        data.schemaVersion = TimecardData.currentSchemaVersion
         migrateGroupColorsIfNeeded(alwaysPersist: true)
     }
 
@@ -161,34 +185,42 @@ public final class TimecardStore: ObservableObject {
 
     /// The immediate contents of the folder at `folderPath` (use `[]` for the
     /// root): its direct subfolders and the timers sitting directly inside it,
-    /// interleaved into a single ordered `items` list (plus `subfolders` /
-    /// `timers` split out for counts and search). Powers the home screen's
-    /// drill-down browser and the folder-scoped Edit screen.
+    /// as one ordered `items` list (plus `subfolders` / `timers` split out for
+    /// counts and search), in the order the tree stores them. Powers the
+    /// folder-scoped Edit screen and the Change Timer picker.
     ///
-    /// Ordering is by first appearance in the stored timer list — a subfolder
-    /// appears at its earliest contained timer — but is then freely rearrangeable
-    /// via ``moveItems(inFolder:fromOffsets:toOffset:)``, so a folder is a
-    /// first-class item rather than always trailing its earliest leaf.
+    /// A "folder" here is any group in the tree, found by its labels. An "and"
+    /// node has no browsable contents in this sense — its children are choices,
+    /// not timers — so it lists the timers made through it so far, and the
+    /// groups inside it list nothing.
     public func contents(ofFolder folderPath: [String]) -> FolderContents {
-        let folder = TimerPath(components: folderPath).components
+        let labels = TimerPath(components: folderPath).components
+        let empty = FolderContents(subfolders: [], timers: [], items: [])
+        var children = data.tree.roots
+        if !labels.isEmpty {
+            guard let group = data.tree.group(atLabels: labels),
+                  let lineage = data.tree.lineage(of: group.id) else { return empty }
+            if lineage.dropLast().contains(where: { $0.kind == .and }) { return empty }
+            if group.kind == .and {
+                let made = data.timers.filter {
+                    let comps = $0.path.components
+                    return comps.count > labels.count && Array(comps.prefix(labels.count)) == labels
+                }
+                return FolderContents(subfolders: [], timers: made, items: made.map { .timer($0) })
+            }
+            children = group.children
+        }
+        let byID = Dictionary(data.timers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var subfolders: [String] = []
         var timersHere: [TimerDefinition] = []
         var items: [FolderItem] = []
-        var seenFolders = Set<String>()
-        for timer in data.timers {
-            let comps = timer.path.components
-            // Skip anything not under this folder.
-            guard comps.count > folder.count,
-                  Array(comps.prefix(folder.count)) == folder else { continue }
-            if comps.count == folder.count + 1 {
-                timersHere.append(timer)            // a timer directly in this folder
+        for child in children {
+            if child.isGroup {
+                subfolders.append(child.label)
+                items.append(.subfolder(child.label))
+            } else if let timer = byID[child.id] {
+                timersHere.append(timer)
                 items.append(.timer(timer))
-            } else {
-                let child = comps[folder.count]     // an immediate subfolder
-                if seenFolders.insert(child).inserted {
-                    subfolders.append(child)
-                    items.append(.subfolder(child))
-                }
             }
         }
         return FolderContents(subfolders: subfolders, timers: timersHere, items: items)
@@ -264,8 +296,9 @@ public final class TimecardStore: ObservableObject {
     // MARK: Editing timers
 
     /// Adds a new timer and returns it. The name may be a folder path
-    /// (`"Work/Meetings/Standup"`); it is normalized before storing. Blank names
-    /// fall back to "Untitled".
+    /// (`"Work/Meetings/Standup"`); it is normalized, and "or" groups are created
+    /// for any folders on the way that don't exist yet. Blank names fall back to
+    /// "Untitled".
     ///
     /// Color is a property of the timer's *top-level group* (its first path
     /// component), not the individual timer: a timer added into an existing group
@@ -280,12 +313,17 @@ public final class TimecardStore: ObservableObject {
     @discardableResult
     public func addTimer(name: String, color: TimerColor? = nil) -> TimerDefinition {
         let path = TimerPath(name)
-        let resolvedName = path.isEmpty ? "Untitled" : path.rawValue
-        if let existing = data.timers.first(where: { $0.path.rawValue == resolvedName }) {
+        let labels = path.isEmpty ? ["Untitled"] : path.components
+        let resolvedName = labels.joined(separator: TimerPath.separator)
+        if let existing = data.timers.first(where: { $0.name == resolvedName }) {
             return existing
         }
-        let timer = TimerDefinition(name: resolvedName, createdAt: now())
-        data.timers.append(timer)
+        let leaf = TimerNode(label: labels[labels.count - 1], kind: .leaf, createdAt: now())
+        var tree = data.tree
+        tree.insertLeaf(leaf, inGroupAt: Array(labels.dropLast()), groupDate: leaf.createdAt)
+        data.tree = tree
+        let timer = data.timers.first { $0.id == leaf.id }
+            ?? TimerDefinition(id: leaf.id, name: resolvedName, createdAt: leaf.createdAt)
         if let color {
             data.topLevelColors[timer.topLevelKey] = color
         } else if data.topLevelColors[timer.topLevelKey] == nil {
@@ -304,23 +342,36 @@ public final class TimecardStore: ObservableObject {
         return data.timers.contains { $0.id != id && $0.path.rawValue == path.rawValue }
     }
 
-    /// Whether `name`'s path is an existing folder, i.e. some timer's path
-    /// strictly extends it (`Work` is a folder when `Work/Email` exists).
+    /// Whether `name`'s path is an existing folder: a group in the tree reached
+    /// by those labels (`Work` is a folder when `Work/Email` exists).
     public func folderExists(atPath name: String) -> Bool {
         let folder = TimerPath(name).components
         guard !folder.isEmpty else { return false }
-        return data.timers.contains {
-            let comps = $0.path.components
-            return comps.count > folder.count && Array(comps.prefix(folder.count)) == folder
+        return data.tree.group(atLabels: folder) != nil
+    }
+
+    /// Whether `name`'s path passes through an "and" node, where a timer can't
+    /// be added by path: what sits under an "and" node are its choices.
+    private func pathRunsThroughAnd(_ name: String) -> Bool {
+        var labels = TimerPath(name).components
+        while !labels.isEmpty {
+            if let group = data.tree.group(atLabels: labels),
+               data.tree.lineage(of: group.id)?.contains(where: { $0.kind == .and }) == true {
+                return true
+            }
+            labels.removeLast()
         }
+        return false
     }
 
     /// Whether a new timer may be added at `name`: it must be non-blank, not
-    /// another timer's path, and not an existing folder's. The last rule is what
-    /// keeps a folder-prefilled add field (`"Work/"`, which normalizes to
-    /// `Work`) from creating a stray `Work` timer beside the `Work` folder.
+    /// another timer's path, not an existing folder's, and not inside an "and"
+    /// node. The folder rule is what keeps a folder-prefilled add field
+    /// (`"Work/"`, which normalizes to `Work`) from creating a stray `Work` timer
+    /// beside the `Work` folder.
     public func canAddTimer(named name: String) -> Bool {
         !TimerPath(name).isEmpty && !timerExists(atPath: name) && !folderExists(atPath: name)
+            && !pathRunsThroughAnd(name)
     }
 
     /// Replaces the entire state with a restored backup snapshot and persists
@@ -368,8 +419,9 @@ public final class TimecardStore: ObservableObject {
     /// Assigns a distinct palette color to any current top-level group that has
     /// none yet (e.g. a rename just created a new group). Does not persist.
     private func ensureGroupColors() {
-        for timer in data.timers where data.topLevelColors[timer.topLevelKey] == nil {
-            data.topLevelColors[timer.topLevelKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
+        let keys = data.tree.roots.map(\.label) + data.timers.map(\.topLevelKey)
+        for key in keys where data.topLevelColors[key] == nil {
+            data.topLevelColors[key] = TimerColor.preset(forIndex: data.topLevelColors.count)
         }
     }
 
@@ -393,23 +445,39 @@ public final class TimecardStore: ObservableObject {
     /// active run's name is updated too so the header reflects the change. Past
     /// entries keep the name they were recorded under.
     ///
-    /// Paths are unique: a rename onto another timer's path is ignored. Returns
-    /// whether the timer now has the requested name.
+    /// A new name in the same folder only changes the leaf's label, so the timer
+    /// keeps its place. A new folder moves the leaf to the end of that folder
+    /// (creating it if needed); a folder left empty by the move disappears.
+    ///
+    /// Paths are unique: a rename onto another timer's path is ignored. Only a
+    /// plain timer can be renamed this way; one made through an "and" node is
+    /// named by the choices it is made of. Returns whether the timer now has the
+    /// requested name.
     @discardableResult
     public func renameTimer(_ id: UUID, to name: String) -> Bool {
         let path = TimerPath(name)
         guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
-              let index = data.timers.firstIndex(where: { $0.id == id }) else { return false }
-        let oldKey = data.timers[index].topLevelKey
-        let wasRootOwned = data.timers[index].path.components.count == 1
-        data.timers[index].name = path.rawValue
-        if data.activeRun?.timerID == id {
-            data.activeRun?.timerName = path.rawValue
+              let old = data.timers.first(where: { $0.id == id }),
+              let lineage = data.tree.lineage(of: id), lineage.last?.kind == .leaf else { return false }
+        let labels = path.components
+        let oldKey = old.topLevelKey
+        let wasRootOwned = old.path.components.count == 1
+
+        var tree = data.tree
+        if Array(labels.dropLast()) == old.folderComponents {
+            tree.update(id) { $0.label = labels[labels.count - 1] }
+        } else {
+            guard let removed = tree.remove(id) else { return false }
+            var leaf = removed.node
+            leaf.label = labels[labels.count - 1]
+            tree.insertLeaf(leaf, inGroupAt: Array(labels.dropLast()), groupDate: now())
+            tree.pruneEmptyGroups(among: lineage.dropLast().map(\.id))
         }
+
         // Keep the color sensible as the timer changes group: moving into an
         // existing group inherits its color; a root timer that owned its color
         // keeps it across a rename; any other new group gets a fresh palette color.
-        let newKey = data.timers[index].topLevelKey
+        let newKey = labels[0]
         if newKey != oldKey, data.topLevelColors[newKey] == nil {
             if wasRootOwned, let owned = data.topLevelColors[oldKey] {
                 data.topLevelColors[newKey] = owned
@@ -417,7 +485,7 @@ public final class TimecardStore: ObservableObject {
                 data.topLevelColors[newKey] = TimerColor.preset(forIndex: data.topLevelColors.count)
             }
         }
-        persist()
+        commitTree(tree)
         return true
     }
 
@@ -426,8 +494,9 @@ public final class TimecardStore: ObservableObject {
     /// `["Work", "Meetings"]` to "Syncs" turns `Work/Meetings/Standup` into
     /// `Work/Syncs/Standup`.
     ///
-    /// `newName` may itself contain `/` to move the folder deeper. Blank names,
-    /// an empty `folderPath`, or a folder that matches nothing are ignored.
+    /// `newName` may itself contain `/` to move the folder deeper, and may name a
+    /// folder that already exists, which merges the two. Blank names, an empty
+    /// `folderPath`, or a folder that doesn't exist are ignored.
     ///
     /// Paths are unique: if any re-pathed timer would land on the path of a timer
     /// outside the folder (e.g. merging into an existing folder with a same-named
@@ -436,120 +505,282 @@ public final class TimecardStore: ObservableObject {
     public func renameFolder(_ folderPath: [String], to newName: String) -> Bool {
         let oldFolder = TimerPath(components: folderPath).components
         let newLeaf = TimerPath(newName)
-        guard !oldFolder.isEmpty, !newLeaf.isEmpty else { return false }
+        guard !oldFolder.isEmpty, !newLeaf.isEmpty,
+              let node = data.tree.group(atLabels: oldFolder),
+              let lineage = data.tree.lineage(of: node.id) else { return false }
         let newFolder = Array(oldFolder.dropLast()) + newLeaf.components
+        guard newFolder != oldFolder else { return true }
 
-        // The new path for each timer inside the folder (strictly extending it).
-        var rebased: [Int: String] = [:]
-        for index in data.timers.indices {
-            let comps = data.timers[index].path.components
-            guard comps.count > oldFolder.count,
-                  Array(comps.prefix(oldFolder.count)) == oldFolder else { continue }
-            rebased[index] = (newFolder + comps.dropFirst(oldFolder.count))
-                .joined(separator: TimerPath.separator)
+        // Where each timer inside the folder would end up, against the timers
+        // that stay where they are.
+        let inside = data.timers.filter {
+            let comps = $0.path.components
+            return comps.count > oldFolder.count && Array(comps.prefix(oldFolder.count)) == oldFolder
         }
-        let staying = Set(data.timers.indices.filter { rebased[$0] == nil }
-            .map { data.timers[$0].path.rawValue })
-        guard !rebased.values.contains(where: staying.contains) else { return false }
+        let insideIDs = Set(inside.map(\.id))
+        let rebased = inside.map {
+            (newFolder + $0.path.components.dropFirst(oldFolder.count)).joined(separator: TimerPath.separator)
+        }
+        let staying = Set(data.timers.filter { !insideIDs.contains($0.id) }.map { $0.path.rawValue })
+        guard !rebased.contains(where: staying.contains) else { return false }
 
-        for (index, path) in rebased {
-            data.timers[index].name = path
-            if data.activeRun?.timerID == data.timers[index].id {
-                data.activeRun?.timerName = path
+        var tree = data.tree
+        let ancestors = lineage.dropLast().map(\.id)
+        let targetParentLabels = Array(newFolder.dropLast())
+        let finalLabel = newFolder[newFolder.count - 1]
+        let siblingTaken = tree.children(of: ancestors.last)
+            .contains { $0.isGroup && $0.label == finalLabel && $0.id != node.id }
+        if targetParentLabels == Array(oldFolder.dropLast()), !siblingTaken {
+            // A plain rename: the node keeps its place, its kind and its id.
+            tree.update(node.id) { $0.label = finalLabel }
+        } else {
+            // Moving deeper, or onto a folder that already exists (a merge).
+            guard let removed = tree.remove(node.id) else { return false }
+            var moved = removed.node
+            moved.label = finalLabel
+            let targetParent = tree.ensureGroups(
+                targetParentLabels, date: now(), hint: (removed.parentID, removed.index)
+            )
+            tree.updateChildren(of: targetParent) { children in
+                if let existing = children.firstIndex(where: { $0.isGroup && $0.label == finalLabel }) {
+                    TimerTree.merge(moved.children, into: &children[existing].children)
+                } else if targetParent == removed.parentID {
+                    children.insert(moved, at: min(removed.index, children.count))
+                } else {
+                    children.append(moved)
+                }
             }
+            tree.pruneEmptyGroups(among: ancestors)
         }
-        let changed = !rebased.isEmpty
-        if changed {
-            // Renaming a *top-level* folder carries its shared color to the new
-            // name (deeper renames don't change the top-level color key).
-            if oldFolder.count == 1, let newTop = newFolder.first, newTop != oldFolder[0],
-               let color = data.topLevelColors[oldFolder[0]], data.topLevelColors[newTop] == nil {
-                data.topLevelColors[newTop] = color
-            }
-            ensureGroupColors()
-            persist()
+
+        // Renaming a *top-level* folder carries its shared color to the new
+        // name (deeper renames don't change the top-level color key).
+        if oldFolder.count == 1, let newTop = newFolder.first, newTop != oldFolder[0],
+           let color = data.topLevelColors[oldFolder[0]], data.topLevelColors[newTop] == nil {
+            data.topLevelColors[newTop] = color
         }
-        return changed
+        commitTree(tree)
+        return true
     }
 
     /// Removes the timer with `id`. If it is currently running, its run is
-    /// recorded first so no tracked time is lost. Historical entries are kept.
+    /// recorded first so no tracked time is lost. Historical entries are kept. A
+    /// folder left with nothing in it goes too. For a timer made through an
+    /// "and" node, the choices it was made of stay; only the timer is forgotten.
     public func removeTimer(_ id: UUID, at date: Date? = nil) {
         if data.activeRun?.timerID == id {
             recordActiveRun(stoppedAt: date ?? now())
         }
-        data.timers.removeAll { $0.id == id }
-        persist()
+        if data.combinations.contains(where: { $0.id == id }) {
+            commitTree(data.tree, combinations: data.combinations.filter { $0.id != id })
+            return
+        }
+        var tree = data.tree
+        if let lineage = tree.lineage(of: id), lineage.last?.kind == .leaf {
+            tree.remove(id)
+            tree.pruneEmptyGroups(among: lineage.dropLast().map(\.id))
+        }
+        commitTree(tree)
     }
 
-    /// Reorders timers, matching the semantics of SwiftUI's `onMove(perform:)`.
-    /// Implemented in plain Foundation so the kit stays free of any UI framework
-    /// dependency.
+    /// Reorders the top-level items, matching the semantics of SwiftUI's
+    /// `onMove(perform:)`. With no folders this is the order of the timers.
     public func moveTimers(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let moving = source.map { data.timers[$0] }
-        // Remove from the highest index down so earlier indices stay valid.
-        for index in source.sorted(by: >) {
-            data.timers.remove(at: index)
-        }
-        // `destination` indexes the original array; shift it back by the number
-        // of removed elements that sat before it.
-        let adjusted = destination - source.filter { $0 < destination }.count
-        data.timers.insert(contentsOf: moving, at: adjusted)
-        persist()
+        moveItems(inFolder: [], fromOffsets: source, toOffset: destination)
     }
 
     /// Reorders the immediate children of `folder` (use `[]` for the root) —
-    /// subfolders and direct timers, as the one interleaved list returned by
+    /// subfolders and direct timers, as the one list returned by
     /// ``contents(ofFolder:)``. `source`/`destination` index that `items` list,
     /// matching SwiftUI's `onMove(fromOffsets:toOffset:)`, so the folder-scoped
     /// Edit screen can wire straight to it.
     ///
-    /// Folders are first-class here: a subfolder moves as a whole block, so its
-    /// position is independent of where its earliest timer happens to sit.
-    /// Reordering inside one folder never disturbs another folder's contents or
-    /// the folder's own place within its parent — it only permutes the array
-    /// slots already occupied by this folder's timers, needing no contiguity
-    /// assumption. Reimplemented in plain Foundation to keep the kit UI-free.
+    /// A subfolder moves as a whole, and reordering inside one folder never
+    /// disturbs another folder's contents or the folder's own place within its
+    /// parent: only this node's child list changes.
     public func moveItems(inFolder folder: [String], fromOffsets source: IndexSet, toOffset destination: Int) {
-        let f = TimerPath(components: folder).components
-
-        // The array slots holding timers under this folder, in array order.
-        let slots = data.timers.indices.filter { i in
-            let comps = data.timers[i].path.components
-            return comps.count > f.count && Array(comps.prefix(f.count)) == f
+        let labels = TimerPath(components: folder).components
+        var parentID: UUID?
+        if !labels.isEmpty {
+            guard let group = data.tree.group(atLabels: labels) else { return }
+            parentID = group.id
         }
-        guard !slots.isEmpty else { return }
+        moveChildren(of: parentID, fromOffsets: source, toOffset: destination)
+    }
 
-        // Group those timers by immediate child (a direct timer is its own group;
-        // a deeper timer joins its subfolder's group), preserving appearance
-        // order. `keys` is therefore the current `items` order shown in the UI.
-        var keys: [String] = []
-        var groups: [String: [TimerDefinition]] = [:]
-        for i in slots {
-            let comps = data.timers[i].path.components
-            let key = comps.count == f.count + 1
-                ? "timer:" + data.timers[i].id.uuidString
-                : "folder:" + comps[f.count]
-            if groups[key] == nil { keys.append(key) }
-            groups[key, default: []].append(data.timers[i])
+    // MARK: Editing the tree
+
+    /// The and-or tree the timers are stored in.
+    public var tree: TimerTree { data.tree }
+
+    /// Reorders the children of the node with `parentID` (the top level for
+    /// `nil`), with the semantics of SwiftUI's `onMove(fromOffsets:toOffset:)`.
+    /// Offsets outside the list are ignored.
+    public func moveChildren(of parentID: UUID?, fromOffsets source: IndexSet, toOffset destination: Int) {
+        let count = data.tree.children(of: parentID).count
+        guard !source.isEmpty, source.allSatisfy({ $0 >= 0 && $0 < count }),
+              destination >= 0, destination <= count else { return }
+        var tree = data.tree
+        tree.moveChildren(of: parentID, fromOffsets: source, toOffset: destination)
+        guard tree != data.tree else { return }
+        commitTree(tree)
+    }
+
+    /// Whether `label` can be the name of a node under `parentID`: one path
+    /// component (no `/`), not blank, and not already used by a sibling of the
+    /// same sort (two groups, or two leaves, can't share a name; a timer and a
+    /// folder can, as they always could).
+    public func canUseLabel(_ label: String, forGroup isGroup: Bool, under parentID: UUID?, excluding id: UUID? = nil) -> Bool {
+        let components = TimerPath(label).components
+        guard components.count == 1 else { return false }
+        return !data.tree.children(of: parentID).contains {
+            $0.id != id && $0.isGroup == isGroup && $0.label == components[0]
         }
+    }
 
-        // Apply the move to the item (key) order, mirroring `moveTimers`.
-        guard source.allSatisfy({ $0 >= 0 && $0 < keys.count }),
-              destination >= 0, destination <= keys.count else { return }
-        let moving = source.map { keys[$0] }
-        var newKeys = keys
-        for index in source.sorted(by: >) { newKeys.remove(at: index) }
-        let adjusted = destination - source.filter { $0 < destination }.count
-        newKeys.insert(contentsOf: moving, at: adjusted)
-        guard newKeys != keys else { return }
+    /// Adds a node at the end of the node with `parentID` (the top level for
+    /// `nil`) and returns it, or `nil` if the label can't be used there (see
+    /// ``canUseLabel(_:forGroup:under:excluding:)``) or the parent is a leaf.
+    @discardableResult
+    public func addNode(label: String, kind: TimerNode.Kind, under parentID: UUID?) -> TimerNode? {
+        guard canUseLabel(label, forGroup: kind != .leaf, under: parentID) else { return nil }
+        let node = TimerNode(label: TimerPath(label).components[0], kind: kind, createdAt: now())
+        var tree = data.tree
+        guard tree.updateChildren(of: parentID, { $0.append(node) }) else { return nil }
+        commitTree(tree)
+        return node
+    }
 
-        // Rebuild the region in the new order (each group keeps its internal
-        // order) and write it back into the same slots, lowest first.
-        let rebuilt = newKeys.flatMap { groups[$0] ?? [] }
-        for (slot, timer) in zip(slots, rebuilt) {
-            data.timers[slot] = timer
+    /// Changes a node's name and nothing else: it keeps its place, its children
+    /// and its id, and every timer under it is renamed to match. Returns whether
+    /// the label could be used.
+    @discardableResult
+    public func renameNode(_ id: UUID, to label: String) -> Bool {
+        guard let lineage = data.tree.lineage(of: id), let node = lineage.last else { return false }
+        let parentID = lineage.dropLast().last?.id
+        guard canUseLabel(label, forGroup: node.isGroup, under: parentID, excluding: id) else { return false }
+        let newLabel = TimerPath(label).components[0]
+        guard newLabel != node.label else { return true }
+        var tree = data.tree
+        tree.update(id) { $0.label = newLabel }
+        // A top-level node's color follows it to its new name.
+        if parentID == nil, let color = data.topLevelColors[node.label], data.topLevelColors[newLabel] == nil {
+            data.topLevelColors[newLabel] = color
         }
+        commitTree(tree)
+        return true
+    }
+
+    /// Makes a group an "or" node (pick one child) or an "and" node (pick from
+    /// each child in turn). Leaves can't change kind.
+    ///
+    /// This changes which timers exist under the node: the leaves under an
+    /// "and" node are choices, not timers, and the timers made through it don't
+    /// exist once it is an "or" node again. Runs already recorded keep their
+    /// names; a timer that stops existing while running is stopped and recorded.
+    /// To turn a folder of folders into an "and" node *keeping* its timers, use
+    /// ``convertFolderToAnd(_:)``.
+    @discardableResult
+    public func setNodeKind(_ id: UUID, to kind: TimerNode.Kind) -> Bool {
+        guard kind != .leaf, let node = data.tree.node(id), node.isGroup else { return false }
+        guard node.kind != kind else { return true }
+        var tree = data.tree
+        tree.update(id) { $0.kind = kind }
+        commitTree(tree)
+        return true
+    }
+
+    /// Whether ``convertFolderToAnd(_:)`` applies to the node with `id`.
+    public func canConvertFolderToAnd(_ id: UUID) -> Bool {
+        data.tree.canConvertToAnd(id)
+    }
+
+    /// Turns a folder of folders (`school/lecture/CSE 312`,
+    /// `school/homework/CSE 312`, …) into an "and" node with two choices — first
+    /// one of the former subfolders, then one of the timer names found in them —
+    /// keeping every existing timer, with its id, its name and so its history.
+    /// The two choices can then be renamed and reordered like any other node.
+    @discardableResult
+    public func convertFolderToAnd(_ id: UUID) -> Bool {
+        var tree = data.tree
+        guard let made = tree.convertToAnd(
+            id, firstChoiceLabel: "Choice 1", secondChoiceLabel: "Choice 2", now: now()
+        ) else { return false }
+        commitTree(tree, combinations: data.combinations + made)
+        return true
+    }
+
+    /// Removes the node with `id` and everything under it. Runs already
+    /// recorded are kept; a timer that stops existing while running is stopped
+    /// and recorded first.
+    public func removeNode(_ id: UUID) {
+        var tree = data.tree
+        guard tree.remove(id) != nil else { return }
+        commitTree(tree)
+    }
+
+    // MARK: Picking through the tree
+
+    /// Where a series of picks (node ids, in the order tapped) has got to: what
+    /// to offer next, or the leaves chosen once every choice is made.
+    public func walk(_ picks: [UUID]) -> TreeWalk {
+        data.tree.walk(picks)
+    }
+
+    /// The timer a complete set of picked `leaves` stands for, if it exists: the
+    /// leaf itself for a plain timer, or the combination already made of exactly
+    /// those leaves.
+    public func timer(forLeaves leaves: [UUID]) -> TimerDefinition? {
+        let picked = Set(leaves)
+        let id: UUID?
+        if leaves.count == 1, !data.combinations.contains(where: { Set($0.leaves) == picked }) {
+            id = leaves[0]
+        } else {
+            id = data.combinations.first { Set($0.leaves) == picked }?.id
+        }
+        return id.flatMap { id in data.timers.first { $0.id == id } }
+    }
+
+    /// Starts the timer that the picked `leaves` stand for, creating it the first
+    /// time that combination is chosen. Returns the timer started, or `nil` if
+    /// the leaves don't make a complete way through the tree.
+    @discardableResult
+    public func startTimer(forLeaves leaves: [UUID], at date: Date? = nil) -> TimerDefinition? {
+        if let existing = timer(forLeaves: leaves) {
+            startTimer(existing.id, at: date)
+            return existing
+        }
+        guard leaves.count > 0 else { return nil }
+        let combination = TimerCombination(leaves: leaves, createdAt: now())
+        let combinations = data.combinations + [combination]
+        // Only keep it if the tree can name it (the leaves really are one way
+        // through an "and" node).
+        guard let made = data.tree.timers(combinations: combinations).first(where: { $0.id == combination.id })
+        else { return nil }
+        data.combinations = combinations
+        ensureGroupColors()
+        startTimer(made.id, at: date)
+        return made
+    }
+
+    /// Installs a changed tree: forgets combinations whose leaves are gone,
+    /// stops (and records) a running timer that no longer exists, keeps the
+    /// running timer's name in step with the tree, colors any new top-level
+    /// group, and saves.
+    private func commitTree(_ tree: TimerTree, combinations: [TimerCombination]? = nil) {
+        let leaves = tree.leafIDs
+        var updated = data
+        updated.tree = tree
+        updated.combinations = (combinations ?? data.combinations).filter { $0.leaves.allSatisfy(leaves.contains) }
+        data = updated
+        if let run = data.activeRun {
+            if let timer = data.timers.first(where: { $0.id == run.timerID }) {
+                if timer.name != run.timerName { data.activeRun?.timerName = timer.name }
+            } else {
+                recordActiveRun(stoppedAt: now())
+            }
+        }
+        ensureGroupColors()
         persist()
     }
 
