@@ -2,6 +2,12 @@
 
 Order of work: bug fixes, then things to change, then features to add.
 
+**Where this stands (2026-12-24):** every item that could be done in the simulator VM is done and
+ticked: the bug fixes, the things to change, the features, and the review findings. Each open box
+below is a check that needs the phone. Two of them repeat further down, under the bug they belong
+to (the data-file loss, and the single-timer folder, whose fix has passing tests but whose cause was
+never seen on screen here). Still unexplained: what "minmax" referred to.
+
 ## To try on the phone (nothing here could be checked in the simulator VM)
 
 - [ ] the first launch of the new build converts the data file: the timers and History should look the same, and a `timecard-v1-<date>-<time>.json` copy should appear in Files › On My iPhone › Timecard
