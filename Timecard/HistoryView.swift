@@ -38,7 +38,8 @@ struct HistoryView: View {
     /// How often `now` is refreshed. At the closest zoom a minute is 40 points,
     /// so this keeps the "now" line within a few points of the truth.
     private static let clockInterval: TimeInterval = 15
-    private let clock = Timer.publish(every: HistoryView.clockInterval, tolerance: 2, on: .main, in: .common).autoconnect()
+    /// One timer for the life of the app, not one per value of this view.
+    private static let clock = Timer.publish(every: clockInterval, tolerance: 2, on: .main, in: .common).autoconnect()
     /// Oldest day loaded (local midnight); extended as the user scrolls up.
     @State private var earliestDay = Calendar.current.date(
         byAdding: .day, value: -14, to: Calendar.current.startOfDay(for: Date())
@@ -144,7 +145,7 @@ struct HistoryView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { now = Date() }
         }
-        .onReceive(clock) { time in
+        .onReceive(Self.clock) { time in
             // Not under a finger that is dragging a run's handle (the handle's
             // limit is "now"), and not while the app isn't in front.
             if scenePhase == .active, !isDraggingHandle { now = time }

@@ -123,8 +123,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   is unique: adding or renaming a timer onto a path another timer already has
   (or renaming a folder so its contents would collide) is blocked with a
   message, though the same name in different folders (`Work/Standup`,
-  `Personal/Standup`) is fine. A new timer can't take a folder's path either
-  (no `Work` timer beside a `Work` folder). A path can't lead into a "pick one
+  `Personal/Standup`) is fine. A timer can't take a folder's path either,
+  whether added or renamed (no `Work` timer beside a `Work` folder). A path can't lead into a "pick one
   from each" folder: its lists and options are added on its own pages.
   Deleting a folder that has anything in it asks first.
 - **Mood and focus** — swipe right from Home for a page in two halves: **focus**
@@ -392,7 +392,9 @@ kept as `timecard-replaced-<date>-<time>.json` rather than lost.
 **If the data file is missing** but the automatic backup is not (the app has no
 timers and no runs, and `Timecard-Backup.json` or a dated copy holds some), Home
 says that a backup was found, what it holds and from when, and offers
-**Restore This Backup**. Nothing is restored unless you tap it.
+**Restore This Backup**. Nothing is restored unless you tap it. Because the
+first thing you add would otherwise overwrite that backup, the app first sets a
+copy of it aside as `Timecard-Backup-kept-<date>-<time>.json`.
 
 **If the data file can't be read**, the app says so instead of opening empty,
 and shows the underlying error. Nothing is saved while it is in that state, so

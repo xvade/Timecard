@@ -205,6 +205,8 @@ final class EditTimersUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Email".count))
         XCTAssertEqual(field.value as? String, "Work/",
                        "half-way through the edit the timer is still Work/Email, in this folder")
+        XCTAssertTrue(app.staticTexts["A folder already has this name."].exists,
+                      "and Work/ can't be its name: that is the folder")
         add(screenshot(app, name: "edit-rename-midway"))
 
         field.typeText("Mail\n")
@@ -220,8 +222,12 @@ final class EditTimersUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 3))
         XCTAssertEqual(again.value as? String, "Work/Mail", "the refused name is dropped")
 
+        // Done with the keyboard still up finishes the edit too.
+        again.tap()
+        again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Mail".count) + "Post")
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["timer-Mail"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["timer-Post"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["timer-Mail"].exists)
     }
 
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {

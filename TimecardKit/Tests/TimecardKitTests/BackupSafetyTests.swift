@@ -96,6 +96,16 @@ final class BackupSafetyTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(kept)), foreign)
     }
 
+    func testAFileThatWasOnlyTouchedIsNotAReplacement() throws {
+        let storage = FileTimecardStorage(url: dataURL)
+        try storage.save(TimecardData(timers: [TimerDefinition(name: "Mine")]))
+        // Same bytes, another date (a sync tool, a backup, the Files app).
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: 3600)], ofItemAtPath: dataURL.path)
+        try storage.save(TimecardData(timers: [TimerDefinition(name: "Mine"), TimerDefinition(name: "More")]))
+        XCTAssertEqual(try files(), ["timecard.json"])
+    }
+
     func testOrdinaryUseKeepsNoCopies() throws {
         let store = TimecardStore(storage: FileTimecardStorage(url: dataURL))
         store.addTimer(name: "A")
@@ -139,6 +149,28 @@ final class BackupSafetyTests: XCTestCase {
         try FileManager.default.removeItem(at: url)
         try writer.backup(TimecardData(entries: runs + [entry("Work", at: 1200)]))
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    // MARK: Keeping the mirror
+
+    func testTheMirrorIsKeptOncePerState() throws {
+        let mirror = directory.appendingPathComponent("Timecard-Backup.json")
+        let writer = JSONFileBackupWriter(url: mirror)
+        XCTAssertNil(try writer.keepCopyOfMirror(), "no mirror, nothing to keep")
+
+        try Data("{}".utf8).write(to: mirror)
+        XCTAssertNil(try writer.keepCopyOfMirror(), "an empty mirror is not worth keeping")
+
+        try writer.backup(TimecardData(timers: [TimerDefinition(name: "Everything")]))
+        let copy = try XCTUnwrap(try writer.keepCopyOfMirror())
+        XCTAssertTrue(copy.lastPathComponent.hasPrefix("Timecard-Backup-kept-"))
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: mirror))
+        XCTAssertEqual(try writer.keepCopyOfMirror(), copy, "the same mirror again: the same copy")
+        XCTAssertEqual(try files().count, 2)
+
+        // The app, started empty, now writes over the mirror; the copy stays.
+        try writer.backup(TimecardData(timers: [TimerDefinition(name: "Added to the empty app")]))
+        XCTAssertEqual(try TimecardData.decodeBackup(from: Data(contentsOf: copy)).timers.map(\.name), ["Everything"])
     }
 
     // MARK: Newest backup

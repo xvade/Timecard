@@ -14,6 +14,9 @@ Order of work: bug fixes, then things to change, then features to add.
 - [ ] meds: swipe down on the header, record, change the time, delete; the swipe shouldn't fight the sideways page swipe
 - [ ] focus and mood side by side on the real screen; the Lock Screen banner still follows mood
 - [ ] Export… to a Mac or Files now holds five CSVs
+- [ ] after a few days of use, look in Files › On My iPhone › Timecard: there should be no `timecard-replaced-…` files unless you copied a file in yourself. If they pile up, something on the phone rewrites the data file and I should know what
+- [ ] History left open over midnight: the view should stay where it was and the new day appear below
+- [ ] rename a timer in Edit with the on-screen keyboard: nothing should move until Return / Done
 - [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
 
 ## Bug fixes
@@ -122,6 +125,7 @@ Data safety (fixed on `review-fixes`):
 - [x] a missing `timecard.json` with a good backup beside it starts the app empty without a word
     - an app with no timers and no runs now looks at its automatic backup (the mirror, else the newest dated copy); if that holds anything, Home says "A backup was found", what it holds and from when, with **Restore This Backup**
     - Decided without asking: it is offered, never restored by itself (an empty app can also be one you emptied on purpose)
+    - an app that starts empty beside a backup with something in it also sets that backup aside first (`Timecard-Backup-kept-<date>-<time>.json`), because the first thing added — a Shortcut starting a timer, before you have even looked — would overwrite the mirror and today's dated copy
 - [x] Restore keeps no copy of the state it replaces (the dated copies only cover earlier days)
     - the data file as it was is copied to `timecard-before-restore-<date>-<time>.json` beside it; restoring that file undoes the restore
     - Decided without asking: these copies are not cleaned up automatically (one per restore; delete them in Files)
@@ -129,13 +133,14 @@ Data safety (fixed on `review-fixes`):
     - the CSV is brought down to its header when the app itself has seen the history emptied; an app that *starts* empty still leaves an existing CSV alone
 - [x] a file copied over `timecard.json` while the app is in memory is overwritten by the next save
     - found the cause of half of it: coming back to the foreground the app saved (on `inactive`) just before it re-read the file, so anything put there in the background was always overwritten. It now saves only on the way out.
-    - and if the file on disk is not the one the app last read or wrote when a save comes, it is first copied to `timecard-replaced-<date>-<time>.json`
+    - and if the file on disk is not the one the app last read or wrote when a save comes (other date or size, and other content), it is first copied to `timecard-replaced-<date>-<time>.json`
     - Decided without asking: a file copied in while the app is in the background is now picked up when the app comes forward (that is what the re-read was written for); Restore is still the recommended way
 
 Wrong behavior (fixed on `review-fixes` unless noted):
 
 - [x] editing a timer's name renames it on every keystroke, and the field holds the full path: backspacing `Work/Email` to `Work/` turns the timer into a root timer "Work" and the row vanishes mid-edit (`main` now refuses a name another timer has, fb575bb, but not a name that is a folder; adding one is refused, bca53f8)
     - the name being typed stays in the field; the timer (or folder, or option) is renamed on Return, on leaving the field, or when the page closes. A name that can't be used is explained while typing and dropped when the edit ends.
+    - and a timer can no longer be renamed onto a folder's path at all (Return at `Work/` is refused: "A folder already has this name."), unless it is the folder's only timer, in which case the folder goes away with the move
 - [x] typing through an existing group's name takes that group's color, and a `topLevelColors` key is left behind for each intermediate name (also skews the "distinct color" pick)
     - no intermediate names any more; and a new group now takes the first palette color no *current* group has, so leftover entries can't skew it
     - Decided without asking: colors remembered for names no longer in use are kept (old runs in History are drawn with them)

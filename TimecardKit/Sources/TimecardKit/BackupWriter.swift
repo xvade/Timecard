@@ -157,6 +157,32 @@ public final class JSONFileBackupWriter: BackupWriter {
         return nil
     }
 
+    /// Copies the mirror, if it holds anything, to
+    /// `<name>-kept-<yyyyMMdd-HHmmss>.json` beside it, dated by when the mirror
+    /// was last written; returns the copy, or `nil` when there was nothing to
+    /// keep. For an app that starts with no data while its backup has some: the
+    /// first thing added would otherwise overwrite the mirror (and today's
+    /// dated copy) with a nearly empty state. One copy per state of the mirror:
+    /// calling this again for the same mirror does nothing more.
+    @discardableResult
+    public func keepCopyOfMirror() throws -> URL? {
+        let files = FileManager.default
+        guard let raw = try? Data(contentsOf: url),
+              (try? TimecardData.decodeBackup(from: raw)) != nil else { return nil }
+        let modified = (try? files.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date ?? now()
+        let stamp = DateFormatter()
+        stamp.calendar = Calendar(identifier: .gregorian)
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = dayFormatter.timeZone
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let name = url.deletingPathExtension().lastPathComponent + "-kept-" + stamp.string(from: modified)
+        let copy = url.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(url.pathExtension)
+        if !files.fileExists(atPath: copy.path) {
+            try raw.write(to: copy, options: .atomic)
+        }
+        return copy
+    }
+
     private func snapshotName(for date: Date) -> String {
         Self.snapshotPrefix + dayFormatter.string(from: date) + ".json"
     }

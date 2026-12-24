@@ -44,12 +44,20 @@ enum AppStore {
         if UITestSupport.isRunning {
             return TimecardStore(storage: UITestSupport.launchStorage())
         }
-        return TimecardStore(
+        let store = TimecardStore(
             storage: FileTimecardStorage.documentsStore(),
             backupWriter: CompositeBackupWriter([
                 CSVFileBackupWriter.documentsBackup(),
                 jsonBackup,
             ])
         )
+        // Starting with nothing while the backup holds something means the data
+        // file went missing. The first change made now (a Shortcut starting a
+        // timer, say) would overwrite that backup, so set a copy of it aside
+        // first. Home offers to restore it (see ``newestBackup()``).
+        if store.loadError == nil, store.timers.isEmpty, store.entries.isEmpty, !store.isRunning {
+            _ = try? jsonBackup.keepCopyOfMirror()
+        }
+        return store
     }
 }

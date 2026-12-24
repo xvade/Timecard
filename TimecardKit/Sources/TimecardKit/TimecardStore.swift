@@ -483,33 +483,23 @@ public final class TimecardStore: ObservableObject {
     /// keeps its place. A new folder moves the leaf to the end of that folder
     /// (creating it if needed); a folder left empty by the move disappears.
     ///
-    /// Paths are unique: a rename onto another timer's path is ignored. Only a
-    /// plain timer can be renamed this way; one made through an "and" node is
-    /// named by the choices it is made of, and no timer can be moved into an
-    /// "and" node by path. Returns whether the timer now has the requested name.
+    /// Paths are unique: a rename onto another timer's path is ignored, and so
+    /// is one onto the path of a folder (no `Work` timer beside a `Work`
+    /// folder, as for a new timer) unless the move itself empties that folder.
+    /// Only a plain timer can be renamed this way; one made through an "and"
+    /// node is named by the choices it is made of, and no timer can be moved
+    /// into an "and" node by path. Returns whether the timer now has the
+    /// requested name.
     @discardableResult
     public func renameTimer(_ id: UUID, to name: String) -> Bool {
         let path = TimerPath(name)
-        guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
-              !pathRunsThroughAndNode(name),
-              let old = data.timers.first(where: { $0.id == id }),
-              let lineage = data.tree.lineage(of: id), lineage.last?.kind == .leaf else { return false }
+        guard let old = data.timers.first(where: { $0.id == id }),
+              let tree = treeAfterRenamingTimer(id, to: name) else { return false }
         let labels = path.components
         // Already its name: nothing to change or save.
         guard old.name != path.rawValue else { return true }
         let oldKey = old.topLevelKey
         let wasRootOwned = old.path.components.count == 1
-
-        var tree = data.tree
-        if Array(labels.dropLast()) == old.folderComponents {
-            tree.update(id) { $0.label = labels[labels.count - 1] }
-        } else {
-            guard let removed = tree.remove(id) else { return false }
-            var leaf = removed.node
-            leaf.label = labels[labels.count - 1]
-            tree.insertLeaf(leaf, inGroupAt: Array(labels.dropLast()), groupDate: now())
-            tree.pruneEmptyGroups(among: lineage.dropLast().map(\.id))
-        }
 
         // Keep the color sensible as the timer changes group: moving into an
         // existing group inherits its color; a root timer that owned its color
@@ -524,6 +514,37 @@ public final class TimecardStore: ObservableObject {
         }
         commitTree(tree)
         return true
+    }
+
+    /// Whether ``renameTimer(_:to:)`` would give the timer this name: for saying
+    /// so while a name is being typed.
+    public func canRenameTimer(_ id: UUID, to name: String) -> Bool {
+        treeAfterRenamingTimer(id, to: name) != nil
+    }
+
+    /// The tree as it would be with timer `id` renamed to `name`, or `nil` when
+    /// that name can't be taken (see ``renameTimer(_:to:)``).
+    private func treeAfterRenamingTimer(_ id: UUID, to name: String) -> TimerTree? {
+        let path = TimerPath(name)
+        guard !path.isEmpty, !timerExists(atPath: name, excluding: id),
+              !pathRunsThroughAndNode(name),
+              let old = data.timers.first(where: { $0.id == id }),
+              let lineage = data.tree.lineage(of: id), lineage.last?.kind == .leaf else { return nil }
+        let labels = path.components
+        var tree = data.tree
+        guard old.name != path.rawValue else { return tree }
+        if Array(labels.dropLast()) == old.folderComponents {
+            tree.update(id) { $0.label = labels[labels.count - 1] }
+        } else {
+            guard let removed = tree.remove(id) else { return nil }
+            var leaf = removed.node
+            leaf.label = labels[labels.count - 1]
+            tree.insertLeaf(leaf, inGroupAt: Array(labels.dropLast()), groupDate: now())
+            tree.pruneEmptyGroups(among: lineage.dropLast().map(\.id))
+        }
+        // A folder still on that path: the timer would sit beside it under one name.
+        guard tree.group(atLabels: labels) == nil else { return nil }
+        return tree
     }
 
     /// Renames a folder, re-pathing every timer inside it (and its subfolders)

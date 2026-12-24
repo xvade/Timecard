@@ -115,8 +115,9 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   and also snapshot `timerName` at record time.
 - **Paths are unique** (normalized, case-sensitive): `addTimer` returns the existing timer
   rather than duplicating it, `renameTimer`/`renameFolder` refuse a collision and return
-  `false`, and the UI checks `timerExists(atPath:excluding:)` first. New timers also can't
-  take an existing folder's path (`canAddTimer(named:)`). Without that check, a folder's
+  `false`, and the UI checks `timerExists(atPath:excluding:)` first. Timers also can't
+  take an existing folder's path, added (`canAddTimer(named:)`) or renamed
+  (`canRenameTimer(_:to:)`). Without that check, a folder's
   pre-filled `Work/` add field would create a stray `Work` timer. Restored or reloaded
   data is not deduplicated.
 - **Timers are stored in an and-or tree** (`TimerTree.swift`): `TimecardData.tree` plus
@@ -163,8 +164,10 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   (`LocationTracker.lastWriteError`).
 - **Copies are kept before data is replaced**, beside the data file:
   `timecard-v1-…` (schema upgrade), `timecard-before-restore-…` (Restore),
-  `timecard-unreadable-…` (set aside), and `timecard-replaced-…` (a file
-  `FileTimecardStorage` didn't write was in the way of a save). The app saves when it
+  `timecard-unreadable-…` (set aside), `timecard-replaced-…` (a file
+  `FileTimecardStorage` didn't write was in the way of a save), and
+  `Timecard-Backup-kept-…` (the app started empty beside a non-empty backup; see
+  `AppStore.make`). The app saves when it
   *leaves* `.active`, never on the way back in: `reload()` must see the file first.
 
 ## Gotchas

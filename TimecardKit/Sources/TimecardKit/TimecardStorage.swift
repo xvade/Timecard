@@ -55,6 +55,10 @@ public final class FileTimecardStorage: TimecardStorage {
         case file(modified: Date, size: Int)
     }
     private var lastSeen = Seen.unknown
+    /// The bytes last read or written, as a hash (good within one run of the
+    /// app, which is all it is used for): a file whose date changed but whose
+    /// content didn't has not been replaced.
+    private var lastSeenContent: Int?
 
     private func currentState() -> Seen {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
@@ -77,12 +81,14 @@ public final class FileTimecardStorage: TimecardStorage {
     public func load() throws -> TimecardData {
         guard FileManager.default.fileExists(atPath: url.path) else {
             lastSeen = .missing
+            lastSeenContent = nil
             return TimecardData()
         }
         let state = currentState()
         let raw = try Data(contentsOf: url)
         let decoded = try decoder.decode(TimecardData.self, from: raw)
         lastSeen = state
+        lastSeenContent = raw.hashValue
         return decoded
     }
 
@@ -90,11 +96,13 @@ public final class FileTimecardStorage: TimecardStorage {
         let encoded = try data.encodedJSON()
         // A file this storage didn't leave there: keep it before writing.
         let state = currentState()
-        if lastSeen != .unknown, state != .missing, state != lastSeen {
+        if lastSeen != .unknown, state != .missing, state != lastSeen,
+           (try? Data(contentsOf: url))?.hashValue != lastSeenContent {
             try FileManager.default.copyItem(at: url, to: sibling(tagged: "replaced"))
         }
         try encoded.write(to: url, options: .atomic)
         lastSeen = currentState()
+        lastSeenContent = encoded.hashValue
     }
 
     /// Renames the file to `<name>-unreadable-<yyyyMMdd-HHmmss>.<ext>` beside
@@ -103,6 +111,7 @@ public final class FileTimecardStorage: TimecardStorage {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try FileManager.default.moveItem(at: url, to: sibling(tagged: "unreadable"))
         lastSeen = .missing
+        lastSeenContent = nil
     }
 
     /// Copies the file to `<name>-<tag>-<yyyyMMdd-HHmmss>.<ext>` beside itself.

@@ -322,6 +322,9 @@ private struct EditNodePage: View {
                     if store.pathRunsThroughAndNode(name) {
                         return "A timer can't be moved into a “pick one from each” folder by name."
                     }
+                    if !TimerPath(name).isEmpty, !store.canRenameTimer(timer.id, to: name) {
+                        return "A folder already has this name."
+                    }
                     return nil
                 },
                 // A root timer owns its color (keyed by its name); a foldered one
