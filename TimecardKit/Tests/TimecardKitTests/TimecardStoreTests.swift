@@ -599,4 +599,6 @@ private final class FlakyTimecardStorage: TimecardStorage {
     }
 
     func save(_ data: TimecardData) throws { stored = data }
+
+    func setAsideStoredData() throws {}
 }

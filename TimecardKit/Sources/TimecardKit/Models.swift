@@ -162,13 +162,34 @@ public struct ActiveRun: Codable, Equatable {
 
 // MARK: - TimecardData
 
+/// Why a stored document or a backup was rejected even though it is valid JSON.
+public enum TimecardDataError: LocalizedError, Equatable {
+    /// The file was written by a newer version of the app. Loading it here
+    /// would drop whatever that version added, and the next save would make the
+    /// loss permanent, so it is refused instead.
+    case newerSchema(found: Int, supported: Int)
+    /// A file offered as a backup holds no timers, runs or running timer —
+    /// usually some unrelated JSON file, which the tolerant decoding accepts.
+    case emptyBackup
+
+    public var errorDescription: String? {
+        switch self {
+        case .newerSchema(let found, let supported):
+            return "This data was saved by a newer version of Timecard (format \(found); this version reads up to \(supported)). Update the app to open it."
+        case .emptyBackup:
+            return "The file contains no timers or runs."
+        }
+    }
+}
+
 /// The root document that gets persisted to disk as JSON.
 ///
-/// `schemaVersion` is stored so future versions can detect and migrate older
-/// files. Decoding is deliberately tolerant — missing fields fall back to
-/// sensible defaults — so that a file written by a newer build (with extra
-/// fields) or an older build (missing newer fields) still loads instead of
-/// throwing. This keeps the format forward- and backward-compatible.
+/// `schemaVersion` is stored so versions can tell files apart. Within a schema
+/// version decoding is deliberately tolerant — a missing field falls back to a
+/// sensible default and an unknown field is ignored — so a file from a slightly
+/// older or newer build still loads. A file with a *higher* schema version is
+/// refused (``TimecardDataError/newerSchema(found:supported:)``): its shape may
+/// have changed in ways this build would silently discard.
 public struct TimecardData: Codable, Equatable {
     /// Bump this when the on-disk shape changes in a way that needs migration.
     public static let currentSchemaVersion = 1
@@ -205,11 +226,26 @@ public struct TimecardData: Codable, Equatable {
         case schemaVersion, timers, entries, activeRun, topLevelColors
     }
 
+    /// `true` when there is nothing in the document at all.
+    public var isEmpty: Bool { timers.isEmpty && entries.isEmpty && activeRun == nil }
+
+    /// Decodes a file the user picked to restore from. Unlike a plain decode
+    /// this rejects a document with nothing in it, since any JSON object decodes
+    /// "successfully" to an empty document.
+    public static func decodeBackup(from raw: Data) throws -> TimecardData {
+        let backup = try JSONDecoder().decode(TimecardData.self, from: raw)
+        guard !backup.isEmpty else { throw TimecardDataError.emptyBackup }
+        return backup
+    }
+
     // Tolerant decoding: any absent field uses its default rather than failing.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion)
             ?? Self.currentSchemaVersion
+        guard schemaVersion <= Self.currentSchemaVersion else {
+            throw TimecardDataError.newerSchema(found: schemaVersion, supported: Self.currentSchemaVersion)
+        }
         timers = try container.decodeIfPresent([TimerDefinition].self, forKey: .timers) ?? []
         entries = try container.decodeIfPresent([TimeEntry].self, forKey: .entries) ?? []
         activeRun = try container.decodeIfPresent(ActiveRun.self, forKey: .activeRun)

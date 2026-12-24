@@ -38,17 +38,17 @@ struct TimerQuery: EntityQuery, EntityStringQuery {
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [TimerEntity] {
         let wanted = Set(identifiers)
-        return AppStore.shared.timers.filter { wanted.contains($0.id) }.map(TimerEntity.init)
+        return (AppStore.loadedForIntent()?.timers ?? []).filter { wanted.contains($0.id) }.map(TimerEntity.init)
     }
 
     @MainActor
     func entities(matching string: String) async throws -> [TimerEntity] {
-        AppStore.shared.timers(matching: string).map(TimerEntity.init)
+        (AppStore.loadedForIntent()?.timers(matching: string) ?? []).map(TimerEntity.init)
     }
 
     @MainActor
     func suggestedEntities() async throws -> [TimerEntity] {
-        AppStore.shared.timers.map(TimerEntity.init)
+        (AppStore.loadedForIntent()?.timers ?? []).map(TimerEntity.init)
     }
 }
 
@@ -67,9 +67,16 @@ struct StartTimerIntent: AppIntent {
 
     static var parameterSummary: some ParameterSummary { Summary("Start \(\.$timer)") }
 
+    /// Said by every intent while the data file can't be read (typically: the
+    /// iPhone hasn't been unlocked since it restarted). Nothing is changed.
+    static let unreadableDialog: IntentDialog =
+        "Timecard can't read its data right now. Unlock your iPhone and try again."
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = AppStore.shared
+        guard let store = AppStore.loadedForIntent() else {
+            return .result(dialog: Self.unreadableDialog)
+        }
         guard store.timers.contains(where: { $0.id == timer.id }) else {
             return .result(dialog: "That timer no longer exists.")
         }
@@ -88,7 +95,9 @@ struct StopTimerIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let store = AppStore.shared
+        guard let store = AppStore.loadedForIntent() else {
+            return .result(dialog: StartTimerIntent.unreadableDialog)
+        }
         guard let running = store.activeRun else {
             return .result(dialog: "No timer is running.")
         }
@@ -107,7 +116,10 @@ struct CurrentTimerIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String?> {
-        guard let running = AppStore.shared.activeRun else {
+        guard let store = AppStore.loadedForIntent() else {
+            return .result(value: nil, dialog: StartTimerIntent.unreadableDialog)
+        }
+        guard let running = store.activeRun else {
             return .result(value: nil, dialog: "Nothing is running.")
         }
         return .result(value: running.timerName, dialog: "\(running.timerName) is running.")

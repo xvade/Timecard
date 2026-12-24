@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TimecardKit
 
 /// App entry point.
@@ -35,20 +36,40 @@ struct TimecardApp: App {
                 // up to date, even if it was removed or this is a new install
                 // restoring data.
                 .task { store.backupNow() }
+                // The data file can be unreadable at launch simply because the
+                // device hasn't been unlocked since it restarted (location
+                // updates and Shortcuts can start the app that early); retry as
+                // soon as protected files become available.
+                .onReceive(NotificationCenter.default.publisher(
+                    for: UIApplication.protectedDataDidBecomeAvailableNotification
+                )) { _ in
+                    if store.loadError != nil { refreshFromDisk() }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                // Returning to the foreground: pick up anything an App Intent
-                // may have written to disk while this process was suspended.
-                store.reload()
+                // Returning to the foreground: read the data if it couldn't be
+                // read earlier, and pick up anything an App Intent may have
+                // written to disk while this process was suspended.
+                refreshFromDisk()
                 // Keep the "time since last mood" Lock Screen banner up; iOS
                 // only lets the app (re)start it while in the foreground.
                 MoodActivityController.refresh()
             } else {
                 // Leaving the foreground (backgrounded or about to be
-                // suspended/terminated): flush the latest state to disk.
+                // suspended/terminated): flush the latest state to disk. (A
+                // store that never loaded saves nothing.)
                 store.autosave()
             }
+        }
+    }
+
+    /// Re-reads the data file. If it couldn't be read before and now can, also
+    /// refreshes the backups, which the launch-time refresh had to skip.
+    private func refreshFromDisk() {
+        let wasNotLoaded = store.loadError != nil
+        if store.reload(), wasNotLoaded {
+            store.backupNow()
         }
     }
 }

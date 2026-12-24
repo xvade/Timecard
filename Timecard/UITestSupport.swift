@@ -10,6 +10,46 @@ enum UITestSupport {
         ProcessInfo.processInfo.environment["UITEST"] == "1"
     }
 
+    /// Stands in for a data file that can't be read or written.
+    struct SimulatedStorageFailure: LocalizedError {
+        let errorDescription: String?
+    }
+
+    /// The storage the app uses under UI test: in-memory, holding
+    /// ``launchSeed()``. `UITEST_STORAGE` can make it misbehave — `unreadable`
+    /// fails every load (the app can't read its data), `unwritable` fails every
+    /// save — to exercise the screens that report those failures.
+    static func launchStorage() -> InMemoryTimecardStorage {
+        let storage = InMemoryTimecardStorage(initial: launchSeed())
+        switch ProcessInfo.processInfo.environment["UITEST_STORAGE"] {
+        case "unreadable":
+            storage.loadError = SimulatedStorageFailure(errorDescription: "Simulated: the data file couldn't be read.")
+        case "unwritable":
+            storage.saveError = SimulatedStorageFailure(errorDescription: "Simulated: the data file couldn't be written.")
+        default:
+            break
+        }
+        return storage
+    }
+
+    /// The data the app starts with under UI test. `UITEST_SEED` picks a variant;
+    /// unset (or unknown) gives the default ``seed(now:)``.
+    static func launchSeed() -> TimecardData {
+        switch ProcessInfo.processInfo.environment["UITEST_SEED"] {
+        case "crowdedRoot": return crowdedRootSeed()
+        default: return seed()
+        }
+    }
+
+    /// A root crowded enough to scroll, ending in a folder ("Solo") that holds a
+    /// single timer ("Only"), for checking that a short folder opened from the
+    /// bottom of a scrolled grid shows its contents.
+    static func crowdedRootSeed(now: Date = Date()) -> TimecardData {
+        var timers = (1...30).map { TimerDefinition(name: String(format: "Timer %02d", $0), createdAt: now) }
+        timers.append(TimerDefinition(name: "Solo/Only", createdAt: now))
+        return TimecardData(timers: timers)
+    }
+
     /// A fixed set of foldered timers plus a few runs today, anchored to "now"
     /// so the recent blocks are on screen after the initial scroll. Includes a
     /// distinctive two-hour "Focus" run (accessibility id `event-Focus`) that
@@ -23,17 +63,22 @@ enum UITestSupport {
         let errands = TimerDefinition(name: "Personal/Errands", color: .presets[4])
         // A 1-minute run for the zoom-in-to-edit-tiny-runs test.
         let quick = TimerDefinition(name: "Quick", color: .presets[3])
-        // A run that straddles today's midnight, for the single-block test.
+        // A run that straddles a midnight, for the single-block test.
         let overnight = TimerDefinition(name: "Overnight", color: .presets[1])
 
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
-        let midnight = Calendar.current.startOfDay(for: now)
+        // The midnight the "Overnight" run straddles: the latest one far enough
+        // back that the run (which ends half an hour after it) is over well
+        // before "Focus" starts five hours ago. Pinning it to *today's* midnight
+        // made it overlap the runs below whenever the tests ran in the small
+        // hours, and overlapping runs clamp each other's edits.
+        let midnight = Calendar.current.startOfDay(for: ago(390))
 
         // "Focus" (the block the tests drag) runs 5h–3h ago, then a 1-hour gap
         // before "Email" — so the end handle has room to drag but clamps at
         // Email's start (the neighbor-bound test relies on this).
         let entries = [
-            // 23:30 yesterday → 00:30 today: crosses one day boundary.
+            // 23:30 → 00:30 across that midnight: crosses one day boundary.
             TimeEntry(timerID: overnight.id, timerName: overnight.name,
                       startedAt: midnight.addingTimeInterval(-1800), stoppedAt: midnight.addingTimeInterval(1800)),
             TimeEntry(timerID: focus.id, timerName: focus.name, startedAt: ago(300), stoppedAt: ago(180)),

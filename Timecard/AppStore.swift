@@ -17,11 +17,21 @@ import TimecardKit
 enum AppStore {
     static let shared: TimecardStore = make()
 
+    /// The shared store for an App Intent to act on, or `nil` while the data
+    /// can't be read. An intent can start the app in the background before the
+    /// device has been unlocked since it restarted, when the data file is still
+    /// encrypted; this tries the read again first, so an intent that runs after
+    /// the unlock works without the app having been opened.
+    @MainActor
+    static func loadedForIntent() -> TimecardStore? {
+        shared.loadError == nil || shared.reload() ? shared : nil
+    }
+
     private static func make() -> TimecardStore {
         // UI tests launch with deterministic, in-memory data (no disk, no
         // backups) so gesture tests like history pinch-zoom stay reproducible.
         if UITestSupport.isRunning {
-            return TimecardStore(storage: InMemoryTimecardStorage(initial: UITestSupport.seed()))
+            return TimecardStore(storage: UITestSupport.launchStorage())
         }
         return TimecardStore(
             storage: FileTimecardStorage.documentsStore(),

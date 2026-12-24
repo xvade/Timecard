@@ -1065,8 +1065,6 @@ private struct TimerPickerView: View {
 
     @State private var browsePath: [String] = []
 
-    private var gridColumns: [GridItem] { [GridItem(.adaptive(minimum: 150), spacing: 12)] }
-
     var body: some View {
         VStack(spacing: 0) {
             if !browsePath.isEmpty {
@@ -1081,7 +1079,7 @@ private struct TimerPickerView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
                 } else {
-                    LazyVGrid(columns: gridColumns, spacing: 12) {
+                    AdaptiveGrid {
                         ForEach(contents.items) { item in
                             switch item {
                             case .subfolder(let name):
@@ -1107,6 +1105,8 @@ private struct TimerPickerView: View {
                     .padding()
                 }
             }
+            // A new scroll view per folder, so each opens at its top (as on Home).
+            .id(browsePath)
         }
     }
 
