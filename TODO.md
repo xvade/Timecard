@@ -2,6 +2,20 @@
 
 Order of work: bug fixes, then things to change, then features to add.
 
+## To try on the phone (nothing here could be checked in the simulator VM)
+
+- [ ] the first launch of the new build converts the data file: the timers and History should look the same, and a `timecard-v1-<date>-<time>.json` copy should appear in Files › On My iPhone › Timecard
+- [ ] single-timer folders: do they still ever show blank on Home?
+- [ ] the data-file loss: restart the phone, leave it locked for a while with location tracking on, then open Timecard. If "Couldn't Read Your Data" appears, note the error text; the data should come back by itself once the phone is unlocked
+- [ ] a Shortcut run while the phone is locked after a restart says it can't read the data, instead of starting from an empty app
+- [ ] Restore from Backup… through the Files picker, from Home and from the "Couldn't Read Your Data" screen
+- [ ] Home on the real screen: three columns, the bottom row, more / back / home
+- [ ] "pick one from each": turn a folder into one in Edit and pick through it; start a combination from Shortcuts / Siri by name
+- [ ] meds: swipe down on the header, record, change the time, delete; the swipe shouldn't fight the sideways page swipe
+- [ ] focus and mood side by side on the real screen; the Lock Screen banner still follows mood
+- [ ] Export… to a Mac or Files now holds five CSVs
+- [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
+
 ## Bug fixes
 
 Rechecked on 2026-12-24 against `main` at a0b73a6 (the 25 commits pushed that day); the
@@ -120,8 +134,8 @@ Open, wrong behavior:
 - [ ] runs can be made to overlap: `updateEntry` checks no neighbors, and the drag clamp applies the one-minute minimum after the neighbor limit (the new `updateActiveRunStart` does the same: a running timer started under a minute after the previous run ended can be pulled back over it)
 - [ ] a gap fill is assigned to a neighboring run's timer even if that timer has been deleted
 - [ ] restored or reloaded data is not checked for two timers on one path (noted in the old `CLAUDE.md`)
-- [ ] a mood or location row that can't be written is dropped without a word (`MoodView.record`, `LocationTracker.record`)
-- [ ] a folder's position is not stored: it sits at its earliest timer, so deleting that timer moves the folder
+- [ ] a mood, focus or location row that can't be written is dropped without a word (`MoodView.record`, `MoodView.recordFocus`, `LocationTracker.record`); the new med page does show a failed write
+- [x] a folder's position is not stored: it sits at its earliest timer, so deleting that timer moves the folder — fixed by the and-or tree: a folder is a node with its own place among its siblings
 - [ ] `entries` is documented as sorted by start, but gap fills are appended
 
 Open, performance and upkeep:
