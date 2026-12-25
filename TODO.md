@@ -10,7 +10,8 @@ never seen on screen here).
 
 ## To try on the phone (nothing here could be checked in the simulator VM)
 
-- [ ] the first launch of the new build converts the data file: the timers and History should look the same, and a `timecard-v1-<date>-<time>.json` copy should appear in Files › On My iPhone › Timecard
+- [x] the first launch of the new build converts the data file: the timers and History should look the same, and a `timecard-v1-<date>-<time>.json` copy should appear in Files › On My iPhone › Timecard
+    - you, 2026-12-25: "first launch conversion seems good"
 - [ ] single-timer folders: do they still ever show blank on Home?
 - [ ] the data-file loss: restart the phone, leave it locked for a while with location tracking on, then open Timecard. If "Couldn't Read Your Data" appears, note the error text; the data should come back by itself once the phone is unlocked
 - [ ] a Shortcut run while the phone is locked after a restart says it can't read the data, instead of starting from an empty app
@@ -19,11 +20,22 @@ never seen on screen here).
 - [ ] "pick one from each": turn a folder into one in Edit and pick through it; start a combination from Shortcuts / Siri by name
 - [ ] meds: swipe down on the header, record, change the time, delete; the swipe shouldn't fight the sideways page swipe
 - [ ] focus and mood side by side on the real screen; the Lock Screen banner still follows mood
-- [ ] Export… to a Mac or Files now holds five CSVs
+- [x] Export… to a Mac or Files now holds five CSVs
+    - you, 2026-12-25: "export looks fine"
 - [ ] after a few days of use, look in Files › On My iPhone › Timecard: there should be no `timecard-replaced-…` files unless you copied a file in yourself. If they pile up, something on the phone rewrites the data file and I should know what
-- [ ] History left open over midnight: the view should stay where it was and the new day appear below
-- [ ] rename a timer in Edit with the on-screen keyboard: nothing should move until Return / Done
+- [x] History left open over midnight: the view should stay where it was and the new day appear below
+    - you, 2026-12-25: "history over midnight is good"
+- [ ] rename a timer in Edit: tap a timer's name in the Edit list and change it with the phone's keyboard. The row should stay where it is, and the timer keep its old name, until you press Return or Done (it used to be renamed letter by letter)
+- [ ] typing in the Edit page's add fields (Add Timer, Add Folder, Add List, Add Option) should no longer lag (see "Reported from the phone" below)
 - [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
+
+## Reported from the phone
+
+- [x] 2026-12-25, you: "typing into the list creation field is laggy"
+    - Cause, measured in the simulator: the text of the add fields was state of the whole Edit page, so each keystroke rebuilt the page and every row on it, and each row then re-checked its name against every timer. Typing 30 characters on a page of 30 rows: 12 page rebuilds and 360 row rebuilds.
+    - Fixed: each add field (timer, folder, list, option) keeps its own text, and a row only checks its name while it is being changed. The same 30 characters: 0 page rebuilds, 0 row rebuilds.
+    - Decided without asking: the "already exists" / "is a folder" message for a new timer now shows in small red type right under the field instead of under the section.
+    - I took "list creation field" to be an add field on the Edit page; all four share the fix. Needs your confirmation on the phone (listed above), since lag can't be felt in the simulator.
 
 ## Bug fixes
 

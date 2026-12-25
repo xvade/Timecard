@@ -78,6 +78,8 @@ There are two layers, and the split between them is strict:
     when the edit ends (Return, focus lost, row gone); color wells go through
     `StoredColorPicker`, which hands the color over when picking pauses. Don't wire a
     field or a picker straight to a store call: each call saves the whole document.
+    The add fields hold their own text too (`AddField`): text kept as `@State` of
+    `EditNodePage` rebuilds the page and every row per keystroke, which lags on the phone.
     The Change Timer picker in History still scrolls and uses `AdaptiveGrid` (an eager
     `Layout`). Neither uses `LazyVGrid`: the lazy grid lost its cells when its contents
     were swapped or the app was reopened.

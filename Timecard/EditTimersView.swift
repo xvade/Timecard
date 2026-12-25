@@ -62,14 +62,15 @@ private struct EditNodePage: View {
     let isFirstPage: Bool
     let onDone: () -> Void
 
-    /// Text for the "add timer" field (a path, pre-filled with this folder's).
-    @State private var newTimerName = ""
-    /// Whether ``newTimerName`` has been seeded with the folder's path yet.
-    @State private var didSeedTimerName = false
-    /// Text for the "add option" field (inside a "pick one from each" folder).
-    @State private var newOptionName = ""
-    /// Text for the "add folder" / "add list" field.
-    @State private var newGroupName = ""
+    // The text of the add fields is not kept here: each field holds its own
+    // (see ``AddField``), so that typing redraws that one row and not this
+    // whole page with every row on it.
+
+    /// A list name waiting for the "Add Another List?" confirmation.
+    @State private var pendingListName: String?
+    /// Bumped to empty the add-folder / add-list field from outside it (after a
+    /// confirmed list has been added).
+    @State private var groupFieldGeneration = 0
     /// A folder swiped for deletion, waiting for confirmation.
     @State private var groupToDelete: TimerNode?
     /// A change of kind that would make timers disappear, waiting for confirmation.
@@ -119,13 +120,6 @@ private struct EditNodePage: View {
                 Button("Done", action: onDone)
             }
         }
-        .onAppear {
-            // Seed the add field with this folder's path, e.g. "Work/Meetings/".
-            if !didSeedTimerName {
-                newTimerName = pathPrefix
-                didSeedTimerName = true
-            }
-        }
         .alert(
             "Delete “\(groupToDelete?.label ?? "")”?",
             isPresented: Binding(get: { groupToDelete != nil }, set: { if !$0 { groupToDelete = nil } }),
@@ -141,8 +135,13 @@ private struct EditNodePage: View {
                  + "Time already recorded stays in History.")
         }
         .alert("Add Another List?", isPresented: $isConfirmingNewList) {
-            Button("Add List") { addGroup(confirmed: true) }
-            Button("Cancel", role: .cancel) {}
+            Button("Add List") {
+                if let name = pendingListName, addGroup(named: name, confirmed: true) {
+                    groupFieldGeneration += 1
+                }
+                pendingListName = nil
+            }
+            Button("Cancel", role: .cancel) { pendingListName = nil }
         } message: {
             Text("With one more list to pick from, the \(timersHere.count) timer(s) already made through “\(node?.label ?? "")” no longer match and go away (removing the list brings them back). Time already recorded stays in History.")
         }
@@ -389,66 +388,53 @@ private struct EditNodePage: View {
 
     private var addTimerSection: some View {
         Section {
-            HStack {
-                TextField("Name or Folder/Name", text: $newTimerName)
-                    .autocorrectionDisabled()
-                    .onSubmit(addTimer)
-                Button("Add", action: addTimer)
-                    .disabled(!store.canAddTimer(named: newTimerName))
-            }
+            // Seeded with this folder's path, e.g. "Work/Meetings/", and back
+            // to it after each add, so several can be added in a row.
+            AddField(
+                placeholder: "Name or Folder/Name", button: "Add", seed: pathPrefix,
+                canAdd: { store.canAddTimer(named: $0) },
+                onAdd: { name in
+                    store.addTimer(name: name)
+                    return true
+                },
+                problem: { name in
+                    if store.timerExists(atPath: name) {
+                        return "A timer named “\(TimerPath(name).rawValue)” already exists."
+                    }
+                    // (Just this folder's own prefix is the untouched default:
+                    // Add is disabled, but no message is needed.)
+                    if store.folderExists(atPath: name), TimerPath(name).components != labels {
+                        return "“\(TimerPath(name).rawValue)” is a folder. Add a timer name after it."
+                    }
+                    return nil
+                }
+            )
+            .id(pathPrefix)     // the folder was renamed: start from its new path
         } header: {
             Text("Add Timer")
-        } footer: {
-            if store.timerExists(atPath: newTimerName) {
-                Text("A timer named “\(TimerPath(newTimerName).rawValue)” already exists.")
-                    .foregroundStyle(.red)
-            } else if store.folderExists(atPath: newTimerName),
-                      TimerPath(newTimerName).components != labels {
-                // (Just this folder's own prefix is the untouched default:
-                // Add is disabled, but no message is needed.)
-                Text("“\(TimerPath(newTimerName).rawValue)” is a folder. Add a timer name after it.")
-                    .foregroundStyle(.red)
-            }
         }
-    }
-
-    private func addTimer() {
-        // Also guards Return in the field, which bypasses the disabled button.
-        guard store.canAddTimer(named: newTimerName) else { return }
-        store.addTimer(name: newTimerName)
-        // Reset back to the folder prefix so you can add several in a row.
-        newTimerName = pathPrefix
     }
 
     private var addOptionSection: some View {
         Section {
-            HStack {
-                TextField("Option name", text: $newOptionName)
-                    .autocorrectionDisabled()
-                    .onSubmit(addOption)
-                Button("Add Option", action: addOption)
-                    .disabled(!store.canUseLabel(newOptionName, forGroup: false, under: nodeID))
-            }
+            AddField(
+                placeholder: "Option name", button: "Add Option",
+                canAdd: { store.canUseLabel($0, forGroup: false, under: nodeID) },
+                onAdd: { store.addNode(label: $0, kind: .leaf, under: nodeID) != nil }
+            )
         } header: {
             Text("Add Option")
         }
     }
 
-    private func addOption() {
-        if store.addNode(label: newOptionName, kind: .leaf, under: nodeID) != nil {
-            newOptionName = ""
-        }
-    }
-
     private func addGroupSection(title: String, placeholder: String, button: String, footer: String) -> some View {
         Section {
-            HStack {
-                TextField(placeholder, text: $newGroupName)
-                    .autocorrectionDisabled()
-                    .onSubmit { addGroup() }
-                Button(button) { addGroup() }
-                    .disabled(!store.canUseLabel(newGroupName, forGroup: true, under: nodeID))
-            }
+            AddField(
+                placeholder: placeholder, button: button,
+                canAdd: { store.canUseLabel($0, forGroup: true, under: nodeID) },
+                onAdd: { addGroup(named: $0) }
+            )
+            .id(groupFieldGeneration)
         } header: {
             Text(title)
         } footer: {
@@ -456,18 +442,19 @@ private struct EditNodePage: View {
         }
     }
 
-    /// Adds a folder (or, under a "pick one from each" folder, a list). A new
-    /// list changes what a complete pick is, so if timers have already been made
-    /// through this folder it asks first.
-    private func addGroup(confirmed: Bool = false) {
-        guard store.canUseLabel(newGroupName, forGroup: true, under: nodeID) else { return }
+    /// Adds a folder (or, under a "pick one from each" folder, a list); returns
+    /// whether it was added. A new list changes what a complete pick is, so if
+    /// timers have already been made through this folder it asks first (and
+    /// returns `false` for now: the name stays in the field).
+    @discardableResult
+    private func addGroup(named name: String, confirmed: Bool = false) -> Bool {
+        guard store.canUseLabel(name, forGroup: true, under: nodeID) else { return false }
         if isAnd, !timersHere.isEmpty, !confirmed {
+            pendingListName = name
             isConfirmingNewList = true
-            return
+            return false
         }
-        if store.addNode(label: newGroupName, kind: .or, under: nodeID) != nil {
-            newGroupName = ""
-        }
+        return store.addNode(label: name, kind: .or, under: nodeID) != nil
     }
 }
 
@@ -545,6 +532,62 @@ private struct FolderEditLabel: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("edit-folder-\(name)")
+    }
+}
+
+/// A field and its button for adding something by name. The text being typed
+/// lives here and nowhere else: a keystroke redraws this row, not the page
+/// around it (which, with every row checking its name against all the others,
+/// made typing lag behind the keyboard).
+private struct AddField: View {
+    let placeholder: String
+    let button: String
+    /// What the field starts with, and goes back to after an add.
+    var seed = ""
+    let canAdd: (String) -> Bool
+    /// Adds; returns whether it did, in which case the field starts over.
+    let onAdd: (String) -> Bool
+    /// Why the text can't be added, when that is worth saying.
+    var problem: (String) -> String? = { _ in nil }
+
+    @State private var text: String
+
+    init(
+        placeholder: String, button: String, seed: String = "",
+        canAdd: @escaping (String) -> Bool,
+        onAdd: @escaping (String) -> Bool,
+        problem: @escaping (String) -> String? = { _ in nil }
+    ) {
+        self.placeholder = placeholder
+        self.button = button
+        self.seed = seed
+        self.canAdd = canAdd
+        self.onAdd = onAdd
+        self.problem = problem
+        _text = State(initialValue: seed)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField(placeholder, text: $text)
+                    .autocorrectionDisabled()
+                    .onSubmit(add)
+                Button(button, action: add)
+                    .disabled(!canAdd(text))
+            }
+            if let problem = problem(text) {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func add() {
+        // Also guards Return in the field, which bypasses the disabled button.
+        guard canAdd(text) else { return }
+        if onAdd(text) { text = seed }
     }
 }
 
@@ -659,7 +702,7 @@ private struct TimerEditRow: View {
                     .autocorrectionDisabled()
                     .focused($isFocused)
                     .onSubmit(commit)
-                if let problem = problem(name) {
+                if let problem = currentProblem {
                     Text(problem)
                         .font(.caption)
                         .foregroundStyle(.red)
@@ -675,6 +718,14 @@ private struct TimerEditRow: View {
             if !isFocused { name = newName }
         }
         .accessibilityIdentifier("edit-timer-\(timer.displayName)")
+    }
+
+    /// Why the typed name can't be used. The name the timer already has is
+    /// fine by definition, so nothing is checked until it has been changed:
+    /// the check compares against every other timer, and every row is redrawn
+    /// whenever anything on the page changes.
+    private var currentProblem: String? {
+        TimerPath(name).rawValue == timer.name ? nil : problem(name)
     }
 
     /// Finishes the edit: renames the timer, or, if the name can't be used,
