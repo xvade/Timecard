@@ -139,6 +139,30 @@ public struct TimerTree: Codable, Equatable {
 
     public var isEmpty: Bool { roots.isEmpty }
 
+    /// Whether any node still carries a color of its own (see ``clearColors()``).
+    public var hasNodeColors: Bool {
+        func any(_ nodes: [TimerNode]) -> Bool {
+            nodes.contains { $0.color != .default || any($0.children) }
+        }
+        return any(roots)
+    }
+
+    /// Resets every node's own color. Those are left over from before colors
+    /// belonged to top-level groups (``TimecardData/topLevelColors``); once the
+    /// groups have their colors nothing reads them, and they are not written
+    /// to the file.
+    public mutating func clearColors() {
+        func cleared(_ nodes: [TimerNode]) -> [TimerNode] {
+            nodes.map { node in
+                var node = node
+                node.color = .default
+                node.children = cleared(node.children)
+                return node
+            }
+        }
+        roots = cleared(roots)
+    }
+
     // MARK: Building from a path list
 
     /// The tree equivalent to a list of path-named timers

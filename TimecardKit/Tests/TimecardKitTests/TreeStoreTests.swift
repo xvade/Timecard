@@ -69,7 +69,7 @@ final class TreeStoreTests: XCTestCase {
                        "the copy is the old file, byte for byte")
 
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
-        XCTAssertEqual(saved?["schemaVersion"] as? Int, 2)
+        XCTAssertEqual(saved?["schemaVersion"] as? Int, TimecardData.currentSchemaVersion)
         XCTAssertNotNil(saved?["tree"])
         XCTAssertEqual((saved?["timers"] as? [[String: Any]])?.first?["name"] as? String, "Work/Email",
                        "the flat list is still written for anything that reads the file without the tree")
@@ -94,7 +94,7 @@ final class TreeStoreTests: XCTestCase {
         try storage.save(v1)
         XCTAssertTrue(store.reload())
         XCTAssertEqual(storage.keptCopies, ["v1"])
-        XCTAssertEqual(storage.stored.schemaVersion, 2)
+        XCTAssertEqual(storage.stored.schemaVersion, TimecardData.currentSchemaVersion)
         XCTAssertEqual(store.timers.map(\.name), ["Work"])
     }
 

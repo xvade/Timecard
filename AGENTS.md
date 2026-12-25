@@ -151,10 +151,20 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   missing fields. Add new fields as optional rather than writing a migration. Dates are
   encoded as seconds since the Cocoa reference date (2001-01-01 UTC).
   A change an older build could not safely ignore needs a `schemaVersion` bump: a build
-  refuses a file with a newer version instead of saving over it. The version is 2 (the
-  tree). A version 1 file is converted in `TimecardData.init(from:)`, and the store
-  keeps a copy of the old file (`keepCopyOfStoredData(tag:)`) before it first saves the
-  new shape. The flat `timers` list is still written but ignored when `tree` is present.
+  refuses a file with a newer version instead of saving over it. The version is 3
+  (2 was the tree; 3 is the ordered layout with colors only on top-level nodes). An
+  older file is converted in `TimecardData.init(from:)`, and the store keeps a copy of
+  it (`keepCopyOfStoredData(tag:)`, `timecard-v<n>-…`) before it first saves the new
+  shape. The flat `timers` list is still written but ignored when `tree` is present.
+- **The file is written by hand, not by `JSONEncoder`**: `TimecardData.orderedJSON()`
+  builds an `OrderedJSON` value and `encodedJSON()` serializes it, because the order
+  of the members is part of the format (`schemaVersion` first; a node as `id`,
+  `label`, `kind`, `createdAt`, `color` on top-level nodes only, `children` last;
+  `entries` last). A new stored field must be added there *and* to the decoder, with
+  a test in `JSONFormatTests`. Reading is still `JSONDecoder`. In a version 3 file a
+  top-level node's `color` is its group's color and wins over `topLevelColors` for
+  that name; `TimerNode.color` / `TimerDefinition.color` in memory are only leftovers
+  from older files, consumed by `migrateGroupColorsIfNeeded` and then cleared.
 - **A failed load is not an empty document**: when the data file can't be read (the app
   can be started in the background before the phone's first unlock, by location updates
   or a Shortcut), `TimecardStore.loadError` is set, `persist()` and the backups do
@@ -190,7 +200,8 @@ part of the app.
   Toggl project+tags to timer paths, reuses the IDs of existing timers, and resolves
   Toggl's overlapping entries.
 - `make_backup.py` merges that output into a live `Timecard-Backup.json` to produce a
-  restorable `Timecard-Restore.json`. It reads and writes only the flat `timers` list, so
+  restorable `Timecard-Restore.json`. It reads and writes only the flat `timers` list
+  and `topLevelColors` (both still in a version 3 file), so
   its output has no `tree`: restoring it rebuilds the tree from the paths, which turns
   any "and" node back into plain folders (ids and history are kept).
 

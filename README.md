@@ -287,6 +287,56 @@ running. It is the same document as the automatic `Timecard-Backup.json` (see
 below), so **Restore from Backup…** reads it back. It does not include the
 location, mood, focus and med logs, which live in their own CSV files.
 
+The JSON is written to be read. Its members come in a fixed order:
+
+```json
+{
+  "schemaVersion": 3,
+  "tree": [
+    {
+      "id": "659C83E6-…",
+      "label": "Work",
+      "kind": "or",
+      "createdAt": 800000000,
+      "color": { "red": 0, "green": 0.48, "blue": 1 },
+      "children": [
+        { "id": "57E73668-…", "label": "Email", "kind": "leaf", "createdAt": 800000000 }
+      ]
+    }
+  ],
+  "combinations": [],
+  "timers": [
+    { "id": "57E73668-…", "name": "Work/Email", "createdAt": 800000000 }
+  ],
+  "topLevelColors": { "Work": { "red": 0, "green": 0.48, "blue": 1 } },
+  "entries": [
+    { "id": "…", "timerID": "57E73668-…", "timerName": "Work/Email",
+      "startedAt": 800000000, "stoppedAt": 800001800 }
+  ]
+}
+```
+
+(Shown compactly; the file puts each member on its own line.)
+
+- **`schemaVersion`** is always first, so a reader knows which format follows.
+- **`tree`** is the timers as they are arranged: each node is `id`, `label`,
+  `kind` (`leaf`, `or` for a folder, `and` for "pick one from each"),
+  `createdAt`, and last its `children`. Only a **top-level** node has a
+  `color`: it is the color of everything under it.
+- **`combinations`** are the timers made by picking through an "and" node
+  (`id`, the `leaves` picked, `createdAt`).
+- **`timers`** is the same set as a flat list of full paths, for tools that
+  don't know the tree. It is derived: the app ignores it when there is a
+  `tree`. A `color` appears only on a timer at the top level.
+- **`topLevelColors`** lists the group colors by name. It repeats the colors of
+  the top-level nodes and also keeps the colors of names no longer in the tree,
+  so old runs in History keep theirs. If you edit a color by hand, edit the
+  top-level node's: for a name that is in the tree, that one wins.
+- **`activeRun`** is there only while a timer is running; **`entries`**, the
+  completed runs, come last because they are the long part.
+
+Dates are seconds since 2001-01-01 UTC.
+
 **Export…** writes a folder named `Timecard-Export-<date>-<time>` containing:
 
 - **`Timecard-Runs.csv`**: completed runs (below).
@@ -452,12 +502,16 @@ iCloud entitlement, which is why it isn't the default.)
   within a version decoding tolerates missing and unknown fields — so new
   optional fields (timer colors, categories, notes, tags…) can be added without a
   migration. A file with a *higher* schema version is refused rather than loaded
-  and silently stripped of whatever that version added. The version is now 2
-  (the and-or tree). A version 1 file — timers as a flat list of paths — is
-  converted when it is first opened: every folder becomes an "or" node and every
-  timer keeps its id, so nothing changes on screen. Before the first save in
-  the new shape an untouched copy of the old file is kept beside it as
-  `timecard-v1-<date>-<time>.json`. Going back to a build from before the tree
+  and silently stripped of whatever that version added. The version is now 3.
+  Version 2 brought the and-or tree; version 3 is the readable layout described
+  under *Export format* (the version first, members in a fixed order, a color
+  only on top-level nodes — earlier files carried a leftover color on every
+  node and timer, which nothing used once groups had their colors). A version 1
+  file — timers as a flat list of paths — is converted when it is first
+  opened: every folder becomes an "or" node and every timer keeps its id, so
+  nothing changes on screen. Before the first save in a new version an untouched
+  copy of the old file is kept beside it as `timecard-v1-<date>-<time>.json`
+  (or `timecard-v2-…`). Going back to a build from before the tree
   loses nothing recorded, but that build knows only the flat list: it refuses
   the file if it has the newer-version check, or else rewrites it without the
   tree, turning "pick one from each" folders back into plain ones.

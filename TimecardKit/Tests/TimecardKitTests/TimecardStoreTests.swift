@@ -578,7 +578,7 @@ final class TimecardStoreTests: XCTestCase {
         store.restore(TimecardData(timers: [work], entries: [entry], activeRun: nil))
 
         XCTAssertEqual(store.timers.map(\.name), ["Work"])
-        XCTAssertEqual(store.timers.first?.color, TimerColor(red: 1, green: 0, blue: 0))
+        XCTAssertEqual(store.timers.first.map { store.color(for: $0) }, TimerColor(red: 1, green: 0, blue: 0))
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertNil(store.activeRun, "restored snapshot had no running timer")
         XCTAssertEqual(storage.stored.timers.map(\.name), ["Work"], "restore is persisted")

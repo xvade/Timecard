@@ -199,7 +199,16 @@ public struct TimecardData: Codable, Equatable {
     ///   through "and" nodes in ``combinations``. The flat list is still written
     ///   (as `timers`) for anything that reads the file without knowing the tree,
     ///   but it is derived and ignored on load.
-    public static let currentSchemaVersion = 2
+    /// - 3: the file is written with its members in a fixed, readable order
+    ///   (`schemaVersion` first; see ``encodedJSON()``), and a `color` is
+    ///   written only on the top-level nodes of the tree (and the top-level
+    ///   timers of the flat list), where it is the color of that group. Up to
+    ///   version 2 every node and timer carried a `color` left over from before
+    ///   colors belonged to groups, which meant nothing once ``topLevelColors``
+    ///   was filled in. Reading: in a version 3 file a top-level node's `color`
+    ///   *is* its group's color; in an older file node colors are only that
+    ///   leftover, used to fill in groups that have no color yet.
+    public static let currentSchemaVersion = 3
 
     /// The version of the file this document was read from (or the current one
     /// for a document made in memory). It is always *written* as the current
@@ -284,13 +293,117 @@ public struct TimecardData: Codable, Equatable {
 
     /// The document as JSON, in the one form used everywhere it is written —
     /// the data file, the backups and the JSON export — so any of them can be
-    /// read back by ``decodeBackup(from:)``. Pretty-printed with sorted keys, so
-    /// the files are readable and diff cleanly; dates keep their native numeric
-    /// form so they round-trip exactly.
+    /// read back by ``decodeBackup(from:)``. Pretty-printed, with every object's
+    /// members in a fixed order chosen for reading (see ``orderedJSON()``), so
+    /// the files diff cleanly; dates keep their native numeric form so they
+    /// round-trip exactly.
     public func encodedJSON() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(self)
+        try orderedJSON().serialized()
+    }
+
+    /// The document as it is written, in order:
+    ///
+    /// - `schemaVersion` first, so a reader knows what it is looking at before
+    ///   anything else;
+    /// - `tree`: each node as `id`, `label`, `kind`, `createdAt`, then `color`
+    ///   (top-level nodes only: the color of everything under that node; left
+    ///   out when the group has none yet), then `children` (groups only), so a
+    ///   node's own fields are read before whatever is nested inside it;
+    /// - `combinations`, then the derived flat `timers` list (`id`, `name`,
+    ///   `createdAt`, and `color` for a timer at the top level), then
+    ///   `topLevelColors` (sorted by name; also remembers the colors of names no
+    ///   longer in the tree, for old runs in History), `activeRun` if a timer is
+    ///   running, and last the long list of `entries`.
+    func orderedJSON() -> OrderedJSON {
+        typealias Member = OrderedJSON.Member
+
+        func json(_ color: TimerColor) -> OrderedJSON {
+            .object([
+                Member("red", .number(color.red)),
+                Member("green", .number(color.green)),
+                Member("blue", .number(color.blue)),
+            ])
+        }
+
+        /// The first color a leaf under `node` (or `node` itself) still
+        /// carries from before colors belonged to groups, if any.
+        func leftoverColor(in node: TimerNode) -> TimerColor? {
+            if node.kind == .leaf { return node.color == .default ? nil : node.color }
+            for child in node.children {
+                if let color = leftoverColor(in: child) { return color }
+            }
+            return nil
+        }
+
+        func json(_ node: TimerNode, isTopLevel: Bool) -> OrderedJSON {
+            var members = [
+                Member("id", .uuid(node.id)),
+                Member("label", .string(node.label)),
+                Member("kind", .string(node.kind.rawValue)),
+                Member("createdAt", .date(node.createdAt)),
+            ]
+            // The group's color. A group that has none yet (a document not
+            // yet through the store) takes what the store would give it: its
+            // first member's leftover per-timer color. So nothing is lost by
+            // leaving the color out everywhere below the top level.
+            if isTopLevel, let color = topLevelColors[node.label] ?? leftoverColor(in: node) {
+                members.append(Member("color", json(color)))
+            }
+            if node.kind != .leaf {
+                members.append(Member("children", .array(node.children.map { json($0, isTopLevel: false) })))
+            }
+            return .object(members)
+        }
+
+        func json(_ timer: TimerDefinition) -> OrderedJSON {
+            var members = [
+                Member("id", .uuid(timer.id)),
+                Member("name", .string(timer.name)),
+                Member("createdAt", .date(timer.createdAt)),
+            ]
+            if timer.path.components.count <= 1,
+               let color = topLevelColors[timer.topLevelKey] ?? (timer.color == .default ? nil : timer.color) {
+                members.append(Member("color", json(color)))
+            }
+            return .object(members)
+        }
+
+        var members = [
+            // Whatever version this was read from, what is written is the current shape.
+            Member("schemaVersion", .integer(Self.currentSchemaVersion)),
+            Member("tree", .array(tree.roots.map { json($0, isTopLevel: true) })),
+            Member("combinations", .array(combinations.map { combination in
+                .object([
+                    Member("id", .uuid(combination.id)),
+                    Member("leaves", .array(combination.leaves.map(OrderedJSON.uuid))),
+                    Member("createdAt", .date(combination.createdAt)),
+                ])
+            })),
+            // Derived, and ignored on load: written so the file can still be read as
+            // a flat list of timers (the Toggl scripts, a spreadsheet).
+            Member("timers", .array(timers.map(json))),
+            Member("topLevelColors", .object(
+                topLevelColors.sorted { $0.key < $1.key }.map { Member($0.key, json($0.value)) }
+            )),
+        ]
+        if let activeRun {
+            members.append(Member("activeRun", .object([
+                Member("id", .uuid(activeRun.id)),
+                Member("timerID", .uuid(activeRun.timerID)),
+                Member("timerName", .string(activeRun.timerName)),
+                Member("startedAt", .date(activeRun.startedAt)),
+            ])))
+        }
+        members.append(Member("entries", .array(entries.map { entry in
+            .object([
+                Member("id", .uuid(entry.id)),
+                Member("timerID", .uuid(entry.timerID)),
+                Member("timerName", .string(entry.timerName)),
+                Member("startedAt", .date(entry.startedAt)),
+                Member("stoppedAt", .date(entry.stoppedAt)),
+            ])
+        })))
+        return .object(members)
     }
 
     // Tolerant decoding: any absent field uses its default rather than failing.
@@ -301,7 +414,18 @@ public struct TimecardData: Codable, Equatable {
         guard schemaVersion <= Self.currentSchemaVersion else {
             throw TimecardDataError.newerSchema(found: schemaVersion, supported: Self.currentSchemaVersion)
         }
-        if let stored = try container.decodeIfPresent(TimerTree.self, forKey: .tree) {
+        var colors = try container.decodeIfPresent([String: TimerColor].self, forKey: .topLevelColors) ?? [:]
+        if var stored = try container.decodeIfPresent(TimerTree.self, forKey: .tree) {
+            if schemaVersion >= 3 {
+                // A top-level node's color is its group's color. (Read the
+                // nodes once more for it: whether a node *has* a color matters
+                // here, and a decoded node always has one.)
+                for root in try container.decode([TopLevelColor].self, forKey: .tree) {
+                    if let color = root.color { colors[root.label] = color }
+                }
+                // No node carries a color of its own any more.
+                stored.clearColors()
+            }
             tree = stored
             combinations = try container.decodeIfPresent([TimerCombination].self, forKey: .combinations) ?? []
         } else {
@@ -314,20 +438,18 @@ public struct TimecardData: Codable, Equatable {
         timers = tree.timers(combinations: combinations)
         entries = try container.decodeIfPresent([TimeEntry].self, forKey: .entries) ?? []
         activeRun = try container.decodeIfPresent(ActiveRun.self, forKey: .activeRun)
-        topLevelColors = try container.decodeIfPresent([String: TimerColor].self, forKey: .topLevelColors) ?? [:]
+        topLevelColors = colors
     }
 
+    /// Just the label and color of a top-level node, as stored.
+    private struct TopLevelColor: Decodable {
+        let label: String
+        let color: TimerColor?
+    }
+
+    /// The same content as ``encodedJSON()``, for any encoder (which decides
+    /// the order of the members itself).
     public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        // Whatever version this was read from, what is written is the current shape.
-        try container.encode(Self.currentSchemaVersion, forKey: .schemaVersion)
-        try container.encode(tree, forKey: .tree)
-        try container.encode(combinations, forKey: .combinations)
-        // Derived, and ignored on load: written so the file can still be read as
-        // a flat list of timers (older builds, the Toggl scripts, a spreadsheet).
-        try container.encode(timers, forKey: .timers)
-        try container.encode(entries, forKey: .entries)
-        try container.encodeIfPresent(activeRun, forKey: .activeRun)
-        try container.encode(topLevelColors, forKey: .topLevelColors)
+        try orderedJSON().encode(to: encoder)
     }
 }

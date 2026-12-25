@@ -194,8 +194,8 @@ final class JSONFileBackupWriterTests: XCTestCase {
     }
 
     func testWritesFullStateThatRoundTrips() throws {
-        let work = TimerDefinition(name: "Work", color: TimerColor(red: 0, green: 0.5, blue: 1))
-        let email = TimerDefinition(name: "Email", color: TimerColor(red: 0.2, green: 0.8, blue: 0.3))
+        let work = TimerDefinition(name: "Work")
+        let email = TimerDefinition(name: "Email")
         let entry = TimeEntry(
             timerID: email.id, timerName: "Email",
             startedAt: Date(timeIntervalSince1970: 10),
@@ -204,7 +204,12 @@ final class JSONFileBackupWriterTests: XCTestCase {
         let data = TimecardData(
             timers: [work, email],   // order matters
             entries: [entry],
-            activeRun: ActiveRun(timerID: work.id, timerName: "Work", startedAt: Date(timeIntervalSince1970: 100))
+            activeRun: ActiveRun(timerID: work.id, timerName: "Work", startedAt: Date(timeIntervalSince1970: 100)),
+            // Colors belong to top-level groups (here, the two root timers).
+            topLevelColors: [
+                "Work": TimerColor(red: 0, green: 0.5, blue: 1),
+                "Email": TimerColor(red: 0.2, green: 0.8, blue: 0.3),
+            ]
         )
 
         try JSONFileBackupWriter(url: url).backup(data)
@@ -217,7 +222,9 @@ final class JSONFileBackupWriterTests: XCTestCase {
         let data = TimecardData(timers: [TimerDefinition(name: "Work", color: TimerColor(red: 1, green: 0, blue: 0))])
         try JSONFileBackupWriter(url: url).backup(data)
         let restored = try JSONDecoder().decode(TimecardData.self, from: Data(contentsOf: url))
-        XCTAssertEqual(restored.timers.first?.color, TimerColor(red: 1, green: 0, blue: 0))
+        // A color still held by the timer itself (as before colors belonged to
+        // groups) is written, and read back, as its group's color.
+        XCTAssertEqual(restored.topLevelColors["Work"], TimerColor(red: 1, green: 0, blue: 0))
     }
 
     func testSkipsWhenCompletelyEmpty() throws {

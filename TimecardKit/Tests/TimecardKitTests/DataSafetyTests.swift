@@ -250,7 +250,7 @@ final class FileTimecardStorageTests: XCTestCase {
 
     /// Built once: every part of the document, with fractional-second dates.
     private let sample: TimecardData = {
-        let work = TimerDefinition(name: "Work/Focus", color: TimerColor(red: 0.1, green: 0.2, blue: 0.3))
+        let work = TimerDefinition(name: "Work/Focus")
         return TimecardData(
             timers: [work, TimerDefinition(name: "Lunch")],
             entries: [TimeEntry(timerID: work.id, timerName: work.name,
@@ -288,12 +288,12 @@ final class FileTimecardStorageTests: XCTestCase {
     }
 
     func testAFileFromANewerVersionIsRefusedAndLeftAlone() throws {
-        let newer = Data(#"{"schemaVersion":3,"forest":{"kind":"or"},"timers":[]}"#.utf8)
+        let newer = Data(#"{"schemaVersion":4,"forest":{"kind":"or"},"timers":[]}"#.utf8)
         try newer.write(to: url)
 
         let store = TimecardStore(storage: FileTimecardStorage(url: url))
         XCTAssertEqual(store.loadError as? TimecardDataError,
-                       .newerSchema(found: 3, supported: TimecardData.currentSchemaVersion))
+                       .newerSchema(found: 4, supported: TimecardData.currentSchemaVersion))
         store.autosave()
         XCTAssertEqual(try Data(contentsOf: url), newer)
     }

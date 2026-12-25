@@ -469,6 +469,10 @@ public final class TimecardStore: ObservableObject {
             data.topLevelColors[timer.topLevelKey] = timer.color
             changed = true
         }
+        // The per-timer colors have now done all they are for. They are not
+        // written to the file, so drop them here too: memory then matches what
+        // a re-read of the file gives.
+        if data.tree.hasNodeColors { data.tree.clearColors() }
         if changed || alwaysPersist { persist() }
     }
 

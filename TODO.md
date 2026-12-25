@@ -26,6 +26,7 @@ never seen on screen here).
 - [x] History left open over midnight: the view should stay where it was and the new day appear below
     - you, 2026-12-25: "history over midnight is good"
 - [ ] rename a timer in Edit: tap a timer's name in the Edit list and change it with the phone's keyboard. The row should stay where it is, and the timer keep its old name, until you press Return or Done (it used to be renamed letter by letter)
+- [ ] the first launch of the build with the new JSON layout: timers, colors and History look the same, a `timecard-v2-<date>-<time>.json` copy appears in Files, and Export JSON… starts with `"schemaVersion": 3`
 - [ ] typing in the Edit page's add fields (Add Timer, Add Folder, Add List, Add Option) should no longer lag (see "Reported from the phone" below)
 - [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
 
@@ -108,10 +109,24 @@ first pass had been made against the older `main`.
         - the "Running · tap to restart" line is gone from the smaller buttons; the running timer's button is the solid-colored one
         - Edit and the Data menu stay in the top bar, either side of the search field
 
-- [ ] change the way the json is done (asked 2026-12-25)
-    - [ ] add a version number for the format of the json as the first entry in the json object, so that if we change it again in the future we can know when to activate legacy import structures
-    - [ ] remove the color field from everything but the top level nodes (in both the tree section of the file and the list-of-timers section of the file); this should be doable without loss of functionality (flag it if it isn't)
-    - [ ] switch to listing fields in the order id, label, kind, createdAt, children. This will make the file significantly more readable
+- [x] change the way the json is done (asked 2026-12-25)
+    - [x] add a version number for the format of the json as the first entry in the json object, so that if we change it again in the future we can know when to activate legacy import structures
+        - The file already had one, `schemaVersion` (it was 2), but sorted in among the other keys. It is now the first thing in the file, and it is 3 for this format.
+        - It already does the job you describe: reading a version 1 file switches on the flat-list import, a version 2 file the old color handling. A file with a later version than the build knows is refused, not guessed at.
+        - Decided without asking: bumped to 3 rather than staying at 2, because the meaning of a node's `color` changes (below) and a reader has to be able to tell. The cost: a build from before this change refuses a version 3 file. Opening a version 2 file keeps an untouched copy first (`timecard-v2-<date>-<time>.json`).
+    - [x] remove the color field from everything but the top level nodes (in both the tree section of the file and the list-of-timers section of the file); this should be doable without loss of functionality (flag it if it isn't)
+        - Done, and nothing is lost. The per-node and per-timer colors were leftovers from before colors belonged to top-level groups: once a group has its color (always, in a file the app wrote) nothing reads them.
+        - A top-level node's `color` now holds something real, the group's color; before it held a leftover too.
+        - Flagged, small: (1) a color you type onto a node *below* the top level is ignored; (2) `topLevelColors` is still written, complete. It is needed for names no longer in the tree (old runs in History keep their color) and the Toggl scripts read it. For a name that is in the tree, the top-level node's color wins when the file is read. Say if you would rather have it hold only the names not in the tree.
+        - A file that somehow has per-timer colors but no group colors (version 1, or one made by hand) keeps them the way the app always migrated them: the group takes its first timer's color.
+    - [x] switch to listing fields in the order id, label, kind, createdAt, children. This will make the file significantly more readable
+        - `JSONEncoder` can only sort keys or leave them in no order, so the file is now written by a small writer of its own (`OrderedJSON`); reading is unchanged.
+        - Decided without asking: a top-level node's `color` goes between `createdAt` and `children`, so `children` stays last.
+        - Decided without asking, the rest of the file: `schemaVersion`, `tree`, `combinations`, `timers`, `topLevelColors`, `activeRun`, then `entries` last (the long part). Timers are `id`, `name`, `createdAt` (, `color`); runs `id`, `timerID`, `timerName`, `startedAt`, `stoppedAt`.
+        - Also: paths are written `Work/Email`, no longer `Work\/Email`, and a whole number of seconds has no `.0`.
+        - Not done, say if you want it: putting short objects (a color, a run) on one line each. It would cut the file to about a fifth of its lines.
+    - Writing 10,000 runs takes the same time as before (about 30 ms, release build, this Mac).
+    - To try on the phone: the first launch rewrites the data file as version 3 and leaves a `timecard-v2-…` copy; Export JSON… gives the new layout.
 
 ## Features to add
 
@@ -216,6 +231,7 @@ For the and-or tree (what the new model should make impossible):
 - [x] compiler warnings under Xcode 27.3: `ContentView.swift` used Combine types without importing Combine; `BackupWriter.swift` had an unused `try?` result
 - [x] README says no signing team is committed, but `project.pbxproj` has `DEVELOPMENT_TEAM` set
     - your answer: fix the README. It now says the project has the author's team set and that anyone else picks their own; the project file was not touched.
+- in Edit, the "already exists" message for a new timer appears under the add field, where the keyboard covers it (it was under the field before, too); the greyed-out Add button is what shows. Not changed.
 - `HistoryLayout.events` / `DayEvent` and `TimecardStore.moveTimers` are only used by their tests
     - left in place: they are yours, with your tests. Say if you want them removed.
 - [x] stale doc comment: `HistoryZoomUITests` header says there is no focal-centering assertion
