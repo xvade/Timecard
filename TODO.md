@@ -108,6 +108,11 @@ first pass had been made against the older `main`.
         - the "Running · tap to restart" line is gone from the smaller buttons; the running timer's button is the solid-colored one
         - Edit and the Data menu stay in the top bar, either side of the search field
 
+- [ ] change the way the json is done (asked 2026-12-25)
+    - [ ] add a version number for the format of the json as the first entry in the json object, so that if we change it again in the future we can know when to activate legacy import structures
+    - [ ] remove the color field from everything but the top level nodes (in both the tree section of the file and the list-of-timers section of the file); this should be doable without loss of functionality (flag it if it isn't)
+    - [ ] switch to listing fields in the order id, label, kind, createdAt, children. This will make the file significantly more readable
+
 ## Features to add
 
 - [x] Med tracking
