@@ -10,16 +10,21 @@ never seen on screen here).
 
 ## To try on the phone (nothing here could be checked in the simulator VM)
 
+You, 2026-12-25: the boxes still open here have not been tried yet and stay open for later; nothing more is asked of Claude on them until you report back.
+
 - [x] the first launch of the new build converts the data file: the timers and History should look the same, and a `timecard-v1-<date>-<time>.json` copy should appear in Files › On My iPhone › Timecard
     - you, 2026-12-25: "first launch conversion seems good"
 - [ ] single-timer folders: do they still ever show blank on Home?
 - [ ] the data-file loss: restart the phone, leave it locked for a while with location tracking on, then open Timecard. If "Couldn't Read Your Data" appears, note the error text; the data should come back by itself once the phone is unlocked
 - [ ] a Shortcut run while the phone is locked after a restart says it can't read the data, instead of starting from an empty app
 - [ ] Restore from Backup… through the Files picker, from Home and from the "Couldn't Read Your Data" screen
-- [ ] Home on the real screen: three columns, the bottom row, more / back / home
+- [x] Home on the real screen: three columns, the bottom row, more / back / home
+    - you, 2026-12-25: seen working on the phone
 - [ ] "pick one from each": turn a folder into one in Edit and pick through it; start a combination from Shortcuts / Siri by name
-- [ ] meds: swipe down on the header, record, change the time, delete; the swipe shouldn't fight the sideways page swipe
-- [ ] focus and mood side by side on the real screen; the Lock Screen banner still follows mood
+- [x] meds: swipe down on the header, record, change the time, delete; the swipe shouldn't fight the sideways page swipe
+    - you, 2026-12-25: seen working on the phone
+- [x] focus and mood side by side on the real screen; the Lock Screen banner still follows mood
+    - you, 2026-12-25: seen working on the phone
 - [x] Export… to a Mac or Files now holds five CSVs
     - you, 2026-12-25: "export looks fine"
 - [ ] after a few days of use, look in Files › On My iPhone › Timecard: there should be no `timecard-replaced-…` files unless you copied a file in yourself. If they pile up, something on the phone rewrites the data file and I should know what
