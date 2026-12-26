@@ -19,7 +19,8 @@ xcodebuild test  -scheme Timecard -destination 'platform=iOS Simulator,name=iPho
   -only-testing:TimecardUITests/HistoryZoomUITests     # one UI test class (append /testName for one test)
 ```
 
-The `Timecard` scheme runs only the UI tests (about five minutes); the unit tests run
+The `Timecard` scheme runs only the UI tests (53 of them, about 14 minutes: each relaunches
+the app; run one class with `-only-testing:` while working); the unit tests run
 only through `swift test`.
 
 Screenshot of the running app with the seed data:
