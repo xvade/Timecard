@@ -23,7 +23,6 @@
 		AA0000000000000000000053 /* ColorExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000052 /* ColorExtensions.swift */; };
 		AA0000000000000000000055 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000054 /* HistoryView.swift */; };
 		AA0000000000000000000057 /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000056 /* UITestSupport.swift */; };
-		AA0000000000000000000059 /* AdaptiveGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000058 /* AdaptiveGrid.swift */; };
 		AA000000000000000000005B /* RestoreFromBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000005A /* RestoreFromBackup.swift */; };
 		AA000000000000000000005D /* LoadFailureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000005C /* LoadFailureView.swift */; };
 		AA0000000000000000000061 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000060 /* AppStore.swift */; };
@@ -98,7 +97,6 @@
 		AA0000000000000000000052 /* ColorExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorExtensions.swift; sourceTree = "<group>"; };
 		AA0000000000000000000054 /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000056 /* UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSupport.swift; sourceTree = "<group>"; };
-		AA0000000000000000000058 /* AdaptiveGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptiveGrid.swift; sourceTree = "<group>"; };
 		AA000000000000000000005A /* RestoreFromBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreFromBackup.swift; sourceTree = "<group>"; };
 		AA000000000000000000005C /* LoadFailureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadFailureView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000060 /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
@@ -189,7 +187,6 @@
 				AA0000000000000000000052 /* ColorExtensions.swift */,
 				AA0000000000000000000054 /* HistoryView.swift */,
 				AA0000000000000000000056 /* UITestSupport.swift */,
-				AA0000000000000000000058 /* AdaptiveGrid.swift */,
 				AA000000000000000000005A /* RestoreFromBackup.swift */,
 				AA000000000000000000005C /* LoadFailureView.swift */,
 				AA0000000000000000000060 /* AppStore.swift */,
@@ -373,7 +370,6 @@
 				AA0000000000000000000053 /* ColorExtensions.swift in Sources */,
 				AA0000000000000000000055 /* HistoryView.swift in Sources */,
 				AA0000000000000000000057 /* UITestSupport.swift in Sources */,
-				AA0000000000000000000059 /* AdaptiveGrid.swift in Sources */,
 				AA000000000000000000005B /* RestoreFromBackup.swift in Sources */,
 				AA000000000000000000005D /* LoadFailureView.swift in Sources */,
 				AA0000000000000000000061 /* AppStore.swift in Sources */,

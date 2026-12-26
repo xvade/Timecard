@@ -142,12 +142,13 @@ struct FolderCell: View {
 
 /// One option of an "and" node's choice in the Home grid (a class, an
 /// activity). It looks like an idle timer button, because picking the last one
-/// starts a timer, but by itself it is only part of one. `isPartOfRunningTimer`
-/// marks the options the running timer was made of.
+/// starts a timer, but by itself it is only part of one. `isPartOfMarkedTimer`
+/// marks the options the highlighted timer was made of: the running timer on
+/// Home, the run's current timer in the Change Timer picker.
 struct ChoiceCell: View {
     let label: String
     let groupColor: TimerColor
-    var isPartOfRunningTimer = false
+    var isPartOfMarkedTimer = false
     let action: () -> Void
 
     private var color: Color { Color(groupColor) }
@@ -162,12 +163,12 @@ struct ChoiceCell: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(color.opacity(isPartOfRunningTimer ? 0.4 : 0.18))
+                .background(color.opacity(isPartOfMarkedTimer ? 0.4 : 0.18))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(color.opacity(isPartOfRunningTimer ? 1 : 0.5),
-                                      lineWidth: isPartOfRunningTimer ? 2 : 1)
+                        .strokeBorder(color.opacity(isPartOfMarkedTimer ? 1 : 0.5),
+                                      lineWidth: isPartOfMarkedTimer ? 2 : 1)
                 )
                 .contentShape(Rectangle())
         }
@@ -175,6 +176,62 @@ struct ChoiceCell: View {
         .accessibilityLabel(label)
         .accessibilityIdentifier("choice-\(label)")
         .accessibilityHint("Double tap to choose.")
+    }
+}
+
+/// One button of a grid that browses the tree (``PagedGrid``), drawn the same
+/// wherever such a grid appears: on Home, and in History's Change Timer picker.
+/// What a tap does is the caller's business.
+struct BrowseCell: View {
+    @EnvironmentObject private var store: TimecardStore
+
+    let item: BrowseItem
+    /// The top-level group everything in the grid belongs to, which gives the
+    /// folders and choices their color. `nil` at the top of the tree, where each
+    /// item is its own group.
+    let topLevelLabel: String?
+    /// The timer drawn solid: the running one on Home, the run's current timer
+    /// in the picker.
+    let markedTimerID: UUID?
+    /// The options that timer was made of, when it was picked through an "and"
+    /// node.
+    let markedLeaves: Set<UUID>
+    /// Set where timers from different folders are mixed (search results).
+    var showsFolderPath = false
+    /// A folder, an "and" node or an option was tapped.
+    let onOpen: (TimerNode) -> Void
+    let onTimer: (TimerDefinition) -> Void
+    /// Offers "Rename" on folders when given.
+    var onRenameFolder: ((TimerNode) -> Void)?
+
+    var body: some View {
+        switch item {
+        case .group(let node):
+            FolderCell(
+                name: node.label,
+                folderColor: store.topLevelColor(topLevelLabel ?? node.label),
+                isCompact: true,
+                action: { onOpen(node) },
+                onRename: onRenameFolder.map { rename in { rename(node) } }
+            )
+        case .timer(let timer):
+            TimerButton(
+                timer: timer,
+                isActive: timer.id == markedTimerID,
+                timerColor: store.color(for: timer),
+                showsFolderPath: showsFolderPath,
+                isCompact: true
+            ) {
+                onTimer(timer)
+            }
+        case .choice(let node):
+            ChoiceCell(
+                label: node.label,
+                groupColor: store.topLevelColor(topLevelLabel ?? node.label),
+                isPartOfMarkedTimer: markedLeaves.contains(node.id),
+                action: { onOpen(node) }
+            )
+        }
     }
 }
 

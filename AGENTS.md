@@ -87,9 +87,17 @@ There are two layers, and the split between them is strict:
     field or a picker straight to a store call: each call saves the whole document.
     The add fields hold their own text too (`AddField`): text kept as `@State` of
     `EditNodePage` rebuilds the page and every row per keystroke, which lags on the phone.
-    The Change Timer picker in History still scrolls and uses `AdaptiveGrid` (an eager
-    `Layout`). Neither uses `LazyVGrid`: the lazy grid lost its cells when its contents
+    Nothing uses `LazyVGrid`: the lazy grid lost its cells when its contents
     were swapped or the app was reopened.
+  - The Change Timer picker in History's details popup (`TimerPickerView`) is the Home
+    grid: the same `PagedGrid`, a `BrowseTrail` of its own, and the same buttons. What
+    a grid shows after some picks is `store.browseItems(at:)` and each button is a
+    `BrowseCell`; both screens use them, so a change to how the grid looks or what it
+    lists is made once. The picker ends a pick-through with
+    `store.makeTimer(forLeaves:)` (the combination's timer, without starting it) where
+    Home calls `startTimer(forLeaves:)`. The popup is `.large` only: at the medium
+    detent iOS insets the sheet and scales it to 96%, and the buttons stop matching
+    Home's.
   - `ContentView` returns to the Home page whenever the app goes to the background, and
     `HomeView` to its first page; UI tests that leave and reopen the app land on Home.
   - `LocationTracker.shared` handles background location (`CLLocationManager`, started from

@@ -1048,8 +1048,8 @@ private struct EditingOverlay: View {
 private struct EntryRef: Identifiable { let id: UUID }
 
 /// The details popup for a run, opened by tapping a block while editing it.
-/// Reassign the run by browsing the same folder UI as the home screen, or
-/// delete it.
+/// Reassign the run by picking a timer from the same grid as the home screen,
+/// or delete it.
 private struct BlockDetailsSheet: View {
     let entryID: UUID
     /// Called after a delete so the caller can also leave edit mode.
@@ -1105,85 +1105,70 @@ private struct BlockDetailsSheet: View {
                 }
             }
         }
-        .presentationDetents([.large, .medium])
+        // Full height only. At half height the system draws the sheet as a
+        // floating panel, inset and scaled down, so the grid's buttons would be
+        // smaller than Home's and there would be room for few rows.
+        .presentationDetents([.large])
     }
 }
 
-/// A folder-browsing timer picker that mirrors the home screen's drill-down UI:
-/// folder cells to open subfolders (with a breadcrumb back out) and timer
-/// buttons to pick. Reuses ``FolderCell`` / ``TimerButton``.
+/// The timer picker of the details popup: the Home grid again (``PagedGrid``,
+/// with the same ``BrowseCell`` buttons). It doesn't scroll; what doesn't fit
+/// is on further pages, and its bottom row is back / home / more. Folders and
+/// "and" nodes are picked through as on Home, and the timer reached is handed
+/// to `onPick` instead of being started.
 private struct TimerPickerView: View {
     @EnvironmentObject private var store: TimecardStore
-    /// The run's current timer, highlighted so it's clear what's assigned.
+    /// The run's current timer, drawn solid so it's clear what's assigned.
     let currentTimerID: UUID?
     let onPick: (UUID) -> Void
 
-    @State private var browsePath: [String] = []
+    /// Where the grid is and the steps taken to get there, as on Home.
+    @State private var trail = BrowseTrail()
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if !browsePath.isEmpty {
-                breadcrumb
-                Divider()
-            }
-            ScrollView {
-                let contents = store.contents(ofFolder: browsePath)
-                if contents.isEmpty {
-                    Text("No timers here.")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
-                } else {
-                    AdaptiveGrid {
-                        ForEach(contents.items) { item in
-                            switch item {
-                            case .subfolder(let name):
-                                let childPath = browsePath + [name]
-                                FolderCell(
-                                    name: name,
-                                    folderColor: store.color(forPath: childPath.joined(separator: "/"))
-                                ) {
-                                    browsePath = childPath
-                                }
-                            case .timer(let timer):
-                                TimerButton(
-                                    timer: timer,
-                                    isActive: timer.id == currentTimerID,
-                                    timerColor: store.color(for: timer),
-                                    subtitleOverride: timer.id == currentTimerID ? "Current" : "Tap to assign"
-                                ) {
-                                    onPick(timer.id)
-                                }
-                            }
-                        }
-                    }
-                    .padding()
-                }
-            }
-            // A new scroll view per folder, so each opens at its top (as on Home).
-            .id(browsePath)
-        }
+    /// The label of the top-level group being browsed (the first pick is
+    /// always a top-level node); `nil` at the top.
+    private var topLevelLabel: String? {
+        trail.current.picks.first.flatMap { id in store.tree.roots.first { $0.id == id }?.label }
     }
 
-    private var breadcrumb: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                Button {
-                    if !browsePath.isEmpty { browsePath.removeLast() }
-                } label: {
-                    Label("Back", systemImage: "chevron.left").font(.subheadline.weight(.medium))
-                }
-                Divider().frame(height: 16)
-                Button("Home") { browsePath.removeAll() }.font(.subheadline)
-                ForEach(Array(browsePath.enumerated()), id: \.offset) { index, component in
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-                    Button(component) { browsePath = Array(browsePath.prefix(index + 1)) }
-                        .font(.subheadline)
-                        .foregroundStyle(index == browsePath.count - 1 ? Color.primary : Color.accentColor)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+    var body: some View {
+        PagedGrid(
+            items: store.browseItems(at: trail.current.picks),
+            page: trail.current.page,
+            canGoBack: trail.canGoBack,
+            canGoHome: !trail.isAtHome,
+            onBack: { trail.goBack() },
+            onHome: { trail.goHome() },
+            onMore: { trail.showMore(pageCount: $0) }
+        ) { item in
+            BrowseCell(
+                item: item,
+                topLevelLabel: topLevelLabel,
+                markedTimerID: currentTimerID,
+                markedLeaves: currentTimerID.map { store.leaves(ofTimer: $0) } ?? [],
+                onOpen: pick,
+                onTimer: { onPick($0.id) }
+            )
+        } placeholder: {
+            Text(store.tree.isEmpty ? "No timers yet." : "No timers here.")
+                .foregroundStyle(.secondary)
+        }
+        // The same margins as the grid on Home.
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    /// Taps a folder, an "and" node or one of its options: goes on to what that
+    /// leads to. The last choice of an "and" node picks the timer for that
+    /// combination, making it if this is the first time it is chosen.
+    private func pick(_ node: TimerNode) {
+        let picks = trail.current.picks + [node.id]
+        switch store.walk(picks) {
+        case .choosing:
+            trail.open(picks)
+        case .complete(let leaves, _):
+            if let timer = store.makeTimer(forLeaves: leaves) { onPick(timer.id) }
         }
     }
 }

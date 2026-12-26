@@ -102,6 +102,120 @@ final class HistoryEditUITests: XCTestCase {
                        "the run no longer belongs to the old timer")
     }
 
+    /// The picker is laid out like Home: three columns of buttons the size of
+    /// Home's, nothing that scrolls, and back / home / more in the bottom row.
+    func testChangeTimerPickerIsLaidOutLikeHome() throws {
+        let app = launchedApp()
+
+        // Home's buttons, to compare with.
+        app.swipeRight()
+        let homeFolder = app.descendants(matching: .any)["folder-Personal"]
+        XCTAssertTrue(homeFolder.waitForExistence(timeout: 10))
+        let homeSize = homeFolder.frame.size
+        app.swipeLeft()
+
+        let focus = app.descendants(matching: .any)["event-Focus"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 10))
+        focus.tap()
+        app.descendants(matching: .any)["editing-block"].tap()
+
+        let folder = app.descendants(matching: .any)["folder-Personal"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 3))
+        add(screenshot(app, name: "timer-picker-top"))
+        let back = app.buttons["nav-back"], home = app.buttons["nav-home"], more = app.buttons["nav-more"]
+        XCTAssertTrue(back.exists && home.exists && more.exists, "the bottom row is back / home / more")
+        // Nothing in the picker scrolls: dragging on the grid moves nothing.
+        let frameBefore = folder.frame
+        let grip = folder.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -120)))
+        XCTAssertEqual(folder.frame, frameBefore, "the grid doesn't scroll")
+        XCTAssertTrue(back.exists && home.exists && more.exists)
+
+        // Same size boxes: as wide as Home's, and the same height as far as
+        // the space allows (rows share the height, never under 52 points).
+        XCTAssertEqual(folder.frame.width, homeSize.width, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(folder.frame.height, 51.5)
+        XCTAssertEqual(folder.frame.height, homeSize.height, accuracy: 8)
+        for button in [back, home, more] {
+            XCTAssertEqual(button.frame.width, folder.frame.width, accuracy: 0.5)
+            XCTAssertEqual(button.frame.height, folder.frame.height, accuracy: 0.5)
+            XCTAssertGreaterThan(button.frame.minY, folder.frame.maxY, "the three buttons are the bottom row")
+        }
+        XCTAssertLessThan(back.frame.minX, home.frame.minX)
+        XCTAssertLessThan(home.frame.minX, more.frame.minX)
+        XCTAssertLessThan(more.frame.maxY, app.descendants(matching: .any)["delete-entry"].frame.minY,
+                          "the grid sits above Delete")
+        XCTAssertFalse(back.isEnabled, "nothing to go back to at the top")
+        XCTAssertFalse(home.isEnabled)
+
+        // Into a folder and back out, by back and by home.
+        folder.tap()
+        let errands = app.descendants(matching: .any)["timer-Errands"]
+        XCTAssertTrue(errands.waitForExistence(timeout: 3))
+        XCTAssertFalse(folder.exists)
+        add(screenshot(app, name: "timer-picker-folder"))
+        XCTAssertTrue(back.isEnabled)
+        back.tap()
+        XCTAssertTrue(folder.waitForExistence(timeout: 3), "back returns to the top")
+        folder.tap()
+        XCTAssertTrue(errands.waitForExistence(timeout: 3))
+        home.tap()
+        XCTAssertTrue(folder.waitForExistence(timeout: 3), "home returns to the top")
+        XCTAssertTrue(app.descendants(matching: .any)["delete-entry"].exists,
+                      "browsing assigns nothing: the popup is still open")
+    }
+
+    /// More timers than fit are on further pages, reached with the more button;
+    /// a timer picked from a later page is assigned.
+    func testChangeTimerPickerPagesWithMore() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["UITEST"] = "1"
+        app.launchEnvironment["UITEST_SEED"] = "crowdedRoot"
+        app.launch()
+        app.swipeRight()
+        let first = app.descendants(matching: .any)["timer-Timer 01"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()                         // something to edit: Timer 01 is running
+        app.swipeLeft()
+        openPickerForTheRunningRun(app)
+
+        XCTAssertTrue(first.waitForExistence(timeout: 3))
+        let more = app.buttons["nav-more"]
+        XCTAssertTrue(more.isEnabled, "31 items don't fit on one page")
+        XCTAssertTrue((more.value as? String ?? "").hasPrefix("Page 1 of "), "\(String(describing: more.value))")
+        XCTAssertFalse(app.descendants(matching: .any)["folder-Solo"].exists, "the last item is on a later page")
+        add(screenshot(app, name: "timer-picker-page-1"))
+
+        // Page through to the last item, the folder "Solo".
+        let solo = app.descendants(matching: .any)["folder-Solo"]
+        for _ in 0..<6 where !solo.exists { more.tap() }
+        XCTAssertTrue(solo.exists, "more reaches the later pages")
+        XCTAssertFalse(first.exists)
+        add(screenshot(app, name: "timer-picker-last-page"))
+        solo.tap()
+        let only = app.descendants(matching: .any)["timer-Only"]
+        XCTAssertTrue(only.waitForExistence(timeout: 3))
+        only.tap()
+
+        // The running timer is now Solo/Only.
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3))
+        app.swipeRight()
+        let running = app.descendants(matching: .any)["running-timer-path"]
+        XCTAssertTrue(running.waitForExistence(timeout: 3))
+        XCTAssertEqual(running.label, "Solo › Only")
+    }
+
+    /// Opens the details popup of the running run: a tap below the "now" line
+    /// selects it, and a tap on its start handle opens the popup.
+    private func openPickerForTheRunningRun(_ app: XCUIApplication) {
+        let timeline = app.scrollViews.firstMatch
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3))
+        app.descendants(matching: .any)["edit-handle-start"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["delete-entry"].waitForExistence(timeout: 3))
+    }
+
     /// Zooming in far enough makes a 1-minute run a comfortable target to select
     /// and delete (it's far too short to interact with at the default density).
     func testZoomInToSelectAndDeleteTinyRun() throws {

@@ -373,40 +373,15 @@ struct HomeView: View {
 
     // MARK: The grid
 
-    /// One button in the grid.
-    private enum GridItem: Identifiable {
-        /// A folder, or an "and" node: tapping goes into it.
-        case group(TimerNode)
-        /// `showsFolderPath` is set in search results, where timers from
-        /// different folders are mixed.
-        case timer(TimerDefinition, showsFolderPath: Bool)
-        /// One option of an "and" node's choice.
-        case choice(TimerNode)
-
-        var id: String {
-            switch self {
-            case .group(let node): return "group:" + node.id.uuidString
-            case .timer(let timer, _): return "timer:" + timer.id.uuidString
-            case .choice(let node): return "choice:" + node.id.uuidString
-            }
-        }
-    }
-
     /// What the grid shows: the matches while searching (flat, from every
     /// folder), otherwise what the picks so far lead to — a folder's contents,
     /// or the options of the choice an "and" node has got to — in the tree's
     /// order, leftmost first.
-    private var gridItems: [GridItem] {
+    private var gridItems: [BrowseItem] {
         if isSearching {
-            return store.timers(matching: searchText).map { .timer($0, showsFolderPath: true) }
+            return store.timers(matching: searchText).map { .timer($0) }
         }
-        guard case .choosing(let options, _, let insideAnd) = store.walk(trail.current.picks) else { return [] }
-        let timers = Dictionary(store.timers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return options.compactMap { node in
-            if node.isGroup { return .group(node) }
-            if insideAnd { return .choice(node) }
-            return timers[node.id].map { .timer($0, showsFolderPath: false) }
-        }
+        return store.browseItems(at: trail.current.picks)
     }
 
     /// The labels from the top of the tree down to what the grid is showing.
@@ -432,33 +407,17 @@ struct HomeView: View {
             },
             onMore: showMore
         ) { item in
-            switch item {
-            case .group(let node):
-                FolderCell(
-                    name: node.label,
-                    folderColor: store.topLevelColor(labels.first ?? node.label),
-                    isCompact: true,
-                    action: { pick(node) },
-                    onRename: { beginRenamingFolder(labels + [node.label]) }
-                )
-            case .timer(let timer, let showsFolderPath):
-                TimerButton(
-                    timer: timer,
-                    isActive: store.activeRun?.timerID == timer.id,
-                    timerColor: store.color(for: timer),
-                    showsFolderPath: showsFolderPath,
-                    isCompact: true
-                ) {
-                    store.startTimer(timer.id)
-                }
-            case .choice(let node):
-                ChoiceCell(
-                    label: node.label,
-                    groupColor: store.topLevelColor(labels.first ?? node.label),
-                    isPartOfRunningTimer: runningLeaves.contains(node.id),
-                    action: { pick(node) }
-                )
-            }
+            BrowseCell(
+                item: item,
+                topLevelLabel: labels.first,
+                markedTimerID: store.activeRun?.timerID,
+                markedLeaves: runningLeaves,
+                // Search results mix timers from different folders.
+                showsFolderPath: isSearching,
+                onOpen: pick,
+                onTimer: { store.startTimer($0.id) },
+                onRenameFolder: { beginRenamingFolder(labels + [$0.label]) }
+            )
         } placeholder: {
             if store.tree.isEmpty {
                 VStack(spacing: 20) {

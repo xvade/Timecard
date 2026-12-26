@@ -186,8 +186,9 @@ public final class TimecardStore: ObservableObject {
     /// The immediate contents of the folder at `folderPath` (use `[]` for the
     /// root): its direct subfolders and the timers sitting directly inside it,
     /// as one ordered `items` list (plus `subfolders` / `timers` split out for
-    /// counts and search), in the order the tree stores them. Powers the
-    /// folder-scoped Edit screen and the Change Timer picker.
+    /// counts and search), in the order the tree stores them. The path-based
+    /// view of the tree: what ``moveItems(inFolder:fromOffsets:toOffset:)`` indexes. (The app's
+    /// grids use ``browseItems(at:)`` instead.)
     ///
     /// A "folder" here is any group in the tree, found by its labels. An "and"
     /// node has no browsable contents in this sense — its children are choices,
@@ -798,6 +799,20 @@ public final class TimecardStore: ObservableObject {
         data.tree.followablePickCount(picks)
     }
 
+    /// What a grid shows after `picks`: a folder's contents, or the options of
+    /// the choice an "and" node has got to, in the tree's order. Empty when the
+    /// picks are complete. A pick that no longer fits the tree ends the walk
+    /// where it stands (see ``TimerTree/walk(_:)``).
+    public func browseItems(at picks: [UUID]) -> [BrowseItem] {
+        guard case .choosing(let options, _, let insideAnd) = data.tree.walk(picks) else { return [] }
+        let timers = Dictionary(data.timers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return options.compactMap { node in
+            if node.isGroup { return .group(node) }
+            if insideAnd { return .choice(node) }
+            return timers[node.id].map { .timer($0) }
+        }
+    }
+
     /// The timer a complete set of picked `leaves` stands for, if it exists: the
     /// leaf itself for a plain timer, or the combination already made of exactly
     /// those leaves.
@@ -826,10 +841,27 @@ public final class TimecardStore: ObservableObject {
     /// the leaves don't make a complete way through the tree.
     @discardableResult
     public func startTimer(forLeaves leaves: [UUID], at date: Date? = nil) -> TimerDefinition? {
-        if let existing = timer(forLeaves: leaves) {
-            startTimer(existing.id, at: date)
-            return existing
-        }
+        guard let timer = timerCreatingIfNeeded(forLeaves: leaves) else { return nil }
+        startTimer(timer.id, at: date)
+        return timer
+    }
+
+    /// The timer that the picked `leaves` stand for, created (and saved) the
+    /// first time that combination is chosen, without starting it: for giving a
+    /// run in History to a timer picked through an "and" node. `nil` if the
+    /// leaves don't make a complete way through the tree.
+    @discardableResult
+    public func makeTimer(forLeaves leaves: [UUID]) -> TimerDefinition? {
+        let known = data.combinations.count
+        guard let timer = timerCreatingIfNeeded(forLeaves: leaves) else { return nil }
+        if data.combinations.count != known { persist() }
+        return timer
+    }
+
+    /// ``timer(forLeaves:)``, adding the combination when it is new. Does not
+    /// save: the caller does.
+    private func timerCreatingIfNeeded(forLeaves leaves: [UUID]) -> TimerDefinition? {
+        if let existing = timer(forLeaves: leaves) { return existing }
         guard leaves.count > 0 else { return nil }
         let combination = TimerCombination(leaves: leaves, createdAt: now())
         let combinations = data.combinations + [combination]
@@ -839,7 +871,6 @@ public final class TimecardStore: ObservableObject {
         else { return nil }
         data.combinations = combinations
         ensureGroupColors()
-        startTimer(made.id, at: date)
         return made
     }
 

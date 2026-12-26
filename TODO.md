@@ -36,6 +36,7 @@ You, 2026-12-25: the boxes still open here have not been tried yet and stay open
 - [ ] typing in the Edit page's add fields (Add Timer, Add Folder, Add List, Add Option) should no longer lag (see "Reported from the phone" below)
 - [ ] History: with a timer running, tap the blank space below the red "now" line, at the usual zoom and zoomed all the way out; the running timer should open for editing. Check it doesn't get in the way (a stray tap there now dims the screen until you tap again)
 - [ ] misc: swipe up on the header (there is little room above it; say if the swipe is hard to make), press Record, change the time, delete, swipe down to go back; the swipe down on the header should still open meds
+- [ ] History: tap a selected run to open Change Timer. It should look and work like Home's grid (three columns, back / home / more at the bottom, no scrolling) and open at full height
 - [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
 
 ## Reported from the phone
@@ -146,6 +147,15 @@ first pass had been made against the older `main`.
         - a tap on the dimmed area leaves edit mode, as for any run
         - one older UI test said a tap below the running timer does nothing; it now checks the case that still holds (nothing running), not skipped
     - Decided without asking: the timeline now always has 120 points of blank room below the end of today. Without it there is nothing below the line to tap late in the day (at 11:30 pm, half an hour: 28 points at the usual zoom, 8 zoomed out), and "now" sat at the very bottom of the screen. The line where tomorrow starts is drawn across it. Say if you would rather not have the blank room.
+- [x] the timer-changing feature of the editor view should use the same setup as the home screen: no scroll, same size boxes, the three buttons at the bottom (asked 2026-12-26)
+    - This is the popup you get in History by tapping a run that is already selected ("Change Timer" / "Running Timer").
+    - [x] no scroll: it is Home's grid; what doesn't fit is on further pages
+    - [x] the three buttons at the bottom: back, home, more, working as on Home (back also undoes a page turn). The path bar at the top (Back / Home / folder names) is gone, as on Home. Delete stays under the grid.
+    - [x] same size boxes: the same three columns and margins as Home, so the same width; the height follows Home's rule (rows share the space, never under 52 points) and comes out within a few points of Home's, because the popup has a little more room than Home's grid.
+        - Decided without asking: the popup now opens at full height only. It used to open at half height, and there iOS draws it as a floating panel, inset from the screen edges and shrunk to 96%, so the buttons could not be Home's size and only four rows fit. Say if you want the half-height popup back with slightly smaller buttons.
+    - New with this: a "pick one from each" folder can be picked through in the popup (class, then activity), and the run is given to that combination; before, the popup only listed combinations that already existed.
+    - Changed look: the run's current timer is the solid-colored button, as the running timer is on Home; the "Current" / "Tap to assign" lines are gone with the bigger buttons.
+    - Home's grid and the popup now draw their buttons with the same code.
 
 ## Features to add
 
@@ -264,6 +274,7 @@ For the and-or tree (what the new model should make impossible):
 - [x] README says no signing team is committed, but `project.pbxproj` has `DEVELOPMENT_TEAM` set
     - your answer: fix the README. It now says the project has the author's team set and that anyone else picks their own; the project file was not touched.
 - in Edit, the "already exists" message for a new timer appears under the add field, where the keyboard covers it (it was under the field before, too); the greyed-out Add button is what shows. Not changed.
+- `TimecardStore.contents(ofFolder:)` is no longer called by the app (the Change Timer popup was its last user); its tests and `moveItems(inFolder:)` still use it
 - `HistoryLayout.events` / `DayEvent` and `TimecardStore.moveTimers` are only used by their tests
     - left in place: they are yours, with your tests. Say if you want them removed.
 - [x] stale doc comment: `HistoryZoomUITests` header says there is no focal-centering assertion

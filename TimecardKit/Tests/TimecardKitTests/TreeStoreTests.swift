@@ -157,6 +157,75 @@ final class TreeStoreTests: XCTestCase {
         XCTAssertTrue(storage.stored.combinations.isEmpty)
     }
 
+    // MARK: Picking a timer for a run (the Change Timer picker)
+
+    func testBrowseItemsAreAFoldersContentsThenAnAndNodesChoices() throws {
+        let ids = try makeSchool()
+        let email = store.addTimer(name: "Work/Email")
+        let lunch = store.addTimer(name: "Lunch")
+        let work = try XCTUnwrap(store.tree.roots.first { $0.label == "Work" })
+
+        // The top: groups and loose timers, in the tree's order.
+        XCTAssertEqual(store.browseItems(at: []).map(\.id),
+                       ["group:\(ids.school.uuidString)", "group:\(work.id.uuidString)", "timer:\(lunch.id.uuidString)"])
+        // A folder: its timers.
+        XCTAssertEqual(store.browseItems(at: [work.id]), [.timer(email)])
+        // An "and" node: the options of its first choice, then of its second.
+        XCTAssertEqual(store.browseItems(at: [ids.school]).map(\.id),
+                       ["choice:\(ids.cse.uuidString)", "choice:\(ids.math.uuidString)"])
+        XCTAssertEqual(store.browseItems(at: [ids.school, ids.cse]).map(\.id),
+                       ["choice:\(ids.lecture.uuidString)", "choice:\(ids.homework.uuidString)"])
+        // Nothing more to show once the picks are complete.
+        XCTAssertEqual(store.browseItems(at: [ids.school, ids.cse, ids.lecture]), [])
+        // A pick that doesn't fit ends the walk where it stands.
+        XCTAssertEqual(store.browseItems(at: [work.id, UUID()]), [.timer(email)])
+    }
+
+    func testMakingATimerForPicksCreatesItOnceAndStartsNothing() throws {
+        let ids = try makeSchool()
+        let saves = storage.saveCount
+        let timer = try XCTUnwrap(store.makeTimer(forLeaves: [ids.math, ids.homework]))
+        XCTAssertEqual(timer.name, "school/MATH 126/homework")
+        XCTAssertNil(store.activeRun, "nothing is started")
+        XCTAssertEqual(storage.stored.combinations.map(\.id), [timer.id], "the new timer is saved")
+        XCTAssertEqual(storage.saveCount, saves + 1)
+
+        // Asked again (in either order), it is the same timer, and nothing is written.
+        XCTAssertEqual(store.makeTimer(forLeaves: [ids.homework, ids.math])?.id, timer.id)
+        XCTAssertEqual(storage.saveCount, saves + 1)
+        // Starting it from Home later uses that timer too.
+        XCTAssertEqual(store.startTimer(forLeaves: [ids.math, ids.homework])?.id, timer.id)
+        XCTAssertEqual(store.timers.count, 1)
+    }
+
+    func testMakingATimerForPicksThatAreNotCompleteMakesNothing() throws {
+        let ids = try makeSchool()
+        let lunch = store.addTimer(name: "Lunch")
+        let saves = storage.saveCount
+        XCTAssertNil(store.makeTimer(forLeaves: [ids.cse]))
+        XCTAssertNil(store.makeTimer(forLeaves: [ids.cse, ids.math]))
+        XCTAssertNil(store.makeTimer(forLeaves: []))
+        XCTAssertEqual(store.makeTimer(forLeaves: [lunch.id])?.id, lunch.id, "a plain timer is itself")
+        XCTAssertTrue(storage.stored.combinations.isEmpty)
+        XCTAssertEqual(storage.saveCount, saves)
+    }
+
+    func testARunCanBeGivenToATimerPickedThroughAnAndNode() throws {
+        let ids = try makeSchool()
+        let lunch = store.addTimer(name: "Lunch")
+        store.startTimer(lunch.id); clock += 600; store.stopTimer()
+        store.startTimer(lunch.id); clock += 600
+        let entry = try XCTUnwrap(store.entries.first)
+
+        let timer = try XCTUnwrap(store.makeTimer(forLeaves: [ids.cse, ids.lecture]))
+        store.reassignEntry(entry.id, toTimer: timer.id)
+        XCTAssertEqual(store.entries.first?.timerName, "school/CSE 312/lecture")
+        store.reassignActiveRun(toTimer: timer.id)
+        XCTAssertEqual(store.activeRun?.timerName, "school/CSE 312/lecture")
+        XCTAssertEqual(storage.stored.entries.first?.timerID, timer.id)
+        XCTAssertEqual(storage.stored.activeRun?.timerID, timer.id)
+    }
+
     func testAPlainLeafStartsAsItself() {
         let lunch = store.addTimer(name: "Lunch")
         XCTAssertEqual(store.startTimer(forLeaves: [lunch.id])?.id, lunch.id)

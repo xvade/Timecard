@@ -85,6 +85,45 @@ final class AndTreeUITests: XCTestCase {
         add(screenshot(app, name: "and-search"))
     }
 
+    /// History's Change Timer picker goes through an "and" node the way Home
+    /// does: the class, then the activity, and the run is given to that
+    /// combination's timer (made on the spot if it didn't exist).
+    func testARunIsGivenToATimerPickedThroughAnAndNode() throws {
+        let app = launchOnHome()
+        XCTAssertTrue(element(app, "timer-Lunch").waitForExistence(timeout: 5))
+        element(app, "timer-Lunch").tap()      // something to edit: Lunch is running
+        app.swipeLeft()                        // Home → History
+
+        // Select the running run (a tap below the "now" line) and open its popup.
+        let timeline = app.scrollViews.firstMatch
+        XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        XCTAssertTrue(element(app, "editing-block").waitForExistence(timeout: 3))
+        element(app, "edit-handle-start").tap()
+        XCTAssertTrue(element(app, "delete-entry").waitForExistence(timeout: 3))
+
+        XCTAssertTrue(element(app, "folder-School").waitForExistence(timeout: 3))
+        element(app, "folder-School").tap()
+        XCTAssertTrue(element(app, "choice-MATH 126").waitForExistence(timeout: 3),
+                      "the first choice (the classes) is offered")
+        XCTAssertFalse(element(app, "choice-exam").exists)
+        add(screenshot(app, name: "picker-and-first-choice"))
+        element(app, "choice-MATH 126").tap()
+        XCTAssertTrue(element(app, "choice-exam").waitForExistence(timeout: 3), "then the activities")
+        app.buttons["nav-back"].tap()
+        XCTAssertTrue(element(app, "choice-MATH 126").waitForExistence(timeout: 3), "back undoes a choice")
+        element(app, "choice-MATH 126").tap()
+        element(app, "choice-exam").tap()
+
+        // The popup closes and the running run is now that combination.
+        XCTAssertFalse(element(app, "delete-entry").waitForExistence(timeout: 2))
+        XCTAssertTrue(element(app, "editing-block").waitForExistence(timeout: 3))
+        app.swipeRight()
+        let running = element(app, "running-timer-path")
+        XCTAssertTrue(running.waitForExistence(timeout: 3))
+        XCTAssertEqual(running.label, "School › MATH 126 › exam")
+    }
+
     /// A plain folder and a plain timer behave as they always did.
     func testOrNodesAndPlainTimersAreUnchanged() throws {
         let app = launchOnHome()

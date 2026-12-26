@@ -20,6 +20,26 @@ public struct BrowseLocation: Equatable {
     public static let home = BrowseLocation()
 }
 
+/// One button of a grid that browses the tree: on Home, and in History's
+/// Change Timer picker.
+public enum BrowseItem: Identifiable, Equatable {
+    /// A folder, or an "and" node: tapping goes into it.
+    case group(TimerNode)
+    /// A timer: tapping picks it.
+    case timer(TimerDefinition)
+    /// One option of an "and" node's choice: tapping goes on to the next
+    /// choice, or completes the combination.
+    case choice(TimerNode)
+
+    public var id: String {
+        switch self {
+        case .group(let node): return "group:" + node.id.uuidString
+        case .timer(let timer): return "timer:" + timer.id.uuidString
+        case .choice(let node): return "choice:" + node.id.uuidString
+        }
+    }
+}
+
 /// The steps taken through the Home grid since it was last at home, so the
 /// back button can undo them one at a time: making a pick (opening a folder, or one
 /// choice of an "and" node) and turning a page are each one step.

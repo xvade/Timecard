@@ -52,8 +52,13 @@ timer to switch to it, and export your history as CSV to your laptop.
   edge, as if the timer had been switched at that moment — and won't make the
   run shorter than a minute, unless the neighbors leave less room than that.
   Tap the block again for
-  a details popup to **delete** it or **change its timer** (by browsing the same
-  folder UI as the home screen). The timeline still scrolls while you're editing
+  a details popup to **delete** it or **change its timer**. The popup is the
+  Home grid again: three columns of the same buttons, nothing that scrolls, and
+  **back / home / more** in the bottom row; folders and "pick one from each"
+  nodes are gone through as on Home, and the run's current timer is the solid
+  button. Picking a timer gives it the run and closes the popup. The popup
+  opens at full height (at half height iOS draws a sheet inset and scaled
+  down, so the buttons could not match Home's). The timeline still scrolls while you're editing
   (a handle drag suspends scrolling just for its duration); tap the dimmed area to
   finish.
 - **Edit the running timer** — the in-progress run is editable too. Tap its
@@ -209,7 +214,6 @@ Timecard/
 │   ├── TimerButton.swift      #   One tappable timer in the grid
 │   ├── PagedGrid.swift        #   Home's three-column, non-scrolling grid + back/home/more row
 │   ├── EditTimersView.swift   #   The tree editor: add / reorder / rename / kind, one page per folder
-│   ├── AdaptiveGrid.swift     #   Eager equal-column grid for the Change Timer picker
 │   ├── RestoreFromBackup.swift#   Pick → confirm → replace-all restore flow
 │   ├── LoadFailureView.swift  #   Shown while the data file can't be read
 │   ├── ShareSheet.swift       #   UIActivityViewController bridge for export
