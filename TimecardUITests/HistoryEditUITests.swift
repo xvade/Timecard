@@ -154,19 +154,32 @@ final class HistoryEditUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Work/Focus"].exists)
     }
 
-    /// Tapping the future (below the running timer / "now") does nothing.
-    func testTapFutureDoesNothing() throws {
+    /// The future (below "now") is never filled with a new run. While a timer
+    /// runs, a tap there opens that run for editing (covered in
+    /// `HistoryRunningEditUITests`); with nothing running it does nothing.
+    func testTapFutureWithNothingRunningDoesNothing() throws {
         let app = launchedApp()
         let reading = app.descendants(matching: .any)["event-Reading"]   // the active run, ends at "now"
         XCTAssertTrue(reading.waitForExistence(timeout: 10))
         let r = reading.frame
 
+        // Stop the timer: delete the running run from its details popup.
+        reading.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3))
+        app.descendants(matching: .any)["edit-handle-start"].tap()
+        let deleteButton = app.descendants(matching: .any)["delete-entry"]
+        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+        deleteButton.tap()
+        XCTAssertFalse(reading.waitForExistence(timeout: 3), "the timer is stopped")
+        XCTAssertFalse(app.descendants(matching: .any)["editing-block"].exists)
+
+        // Below where the running block ended, which was the "now" line.
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: r.midX, dy: r.maxY + 40))
             .tap()
 
         XCTAssertFalse(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 2),
-                       "the future is not fillable")
+                       "the future is not fillable, and there is no running run to open")
     }
 
     private func screenshot(_ app: XCUIApplication, name: String) -> XCTAttachment {

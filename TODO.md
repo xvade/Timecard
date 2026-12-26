@@ -144,6 +144,7 @@ first pass had been made against the older `main`.
     - [x] a tap anywhere below the "now" line opens the running timer for editing, as a tap on its block does
         - any distance below the line counts; with no timer running a tap there does nothing, as before
         - a tap on the dimmed area leaves edit mode, as for any run
+        - one older UI test said a tap below the running timer does nothing; it now checks the case that still holds (nothing running), not skipped
     - Decided without asking: the timeline now always has 120 points of blank room below the end of today. Without it there is nothing below the line to tap late in the day (at 11:30 pm, half an hour: 28 points at the usual zoom, 8 zoomed out), and "now" sat at the very bottom of the screen. The line where tomorrow starts is drawn across it. Say if you would rather not have the blank room.
 
 ## Features to add
