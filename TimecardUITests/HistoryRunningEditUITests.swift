@@ -17,6 +17,13 @@ final class HistoryRunningEditUITests: XCTestCase {
         app.descendants(matching: .any)["event-Reading"]
     }
 
+    /// A point in the blank timeline a little below the running block, whose
+    /// bottom edge is the "now" line.
+    private func belowTheNowLine(_ runningBlock: XCUIElement) -> XCUICoordinate {
+        runningBlock.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: 30))
+    }
+
     func testRunningTimerEntersEditModeWithOnlyStartHandle() throws {
         let app = launchedApp()
 
@@ -37,10 +44,27 @@ final class HistoryRunningEditUITests: XCTestCase {
                        "the running run should NOT have an end handle")
     }
 
-    /// Zoomed all the way out, the 20-minute running block would be about five
-    /// points tall. It is drawn at a tappable height instead, and tapping it
-    /// still opens it for editing.
-    func testRunningBlockStaysTappableWhenZoomedAllTheWayOut() throws {
+    /// The empty space below the "now" line belongs to the running run: a tap
+    /// there opens it for editing, the same as a tap on its block.
+    func testTappingBelowTheNowLineEditsTheRunningTimer() throws {
+        let app = launchedApp()
+        let reading = runningBlock(app)
+        XCTAssertTrue(reading.waitForExistence(timeout: 10))
+
+        belowTheNowLine(reading).tap()
+        let editingBlock = app.descendants(matching: .any)["editing-block"]
+        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3),
+                      "a tap below the now line should open the running run for editing")
+        XCTAssertTrue(editingBlock.label.contains("Personal/Reading"), "it is the running run (\(editingBlock.label))")
+        XCTAssertTrue(app.descendants(matching: .any)["edit-handle-start"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["edit-handle-end"].exists)
+        add(screenshot(app, name: "running-edit-from-below-now"))
+    }
+
+    /// Zoomed all the way out, the 20-minute running block is its real size,
+    /// about five points: too thin to tap. The space below the now line still
+    /// opens it.
+    func testZoomedOutTheRunningBlockIsItsRealSizeAndIsEditedFromBelowTheNowLine() throws {
         let app = launchedApp()
         let reading = runningBlock(app)
         XCTAssertTrue(reading.waitForExistence(timeout: 10))
@@ -48,18 +72,39 @@ final class HistoryRunningEditUITests: XCTestCase {
         let timeline = app.scrollViews.firstMatch
         for _ in 0..<4 { timeline.pinch(withScale: 0.3, velocity: -2.0) }
         XCTAssertTrue(reading.waitForExistence(timeout: 3), "the running block should still be on screen")
+        XCTAssertLessThan(reading.frame.height, 12,
+                          "the running block is drawn at its real length, not enlarged")
         add(screenshot(app, name: "running-block-zoomed-out"))
-        XCTAssertGreaterThanOrEqual(reading.frame.height, 43.5,
-                                    "the running block keeps a tappable height at the smallest zoom")
-        XCTAssertFalse(reading.label.contains("2h"),
-                       "its label gives the 20 minutes it has run, not the hours it is drawn across (\(reading.label))")
 
-        reading.tap()
-        let editingBlock = app.descendants(matching: .any)["editing-block"]
-        XCTAssertTrue(editingBlock.waitForExistence(timeout: 3),
-                      "tapping the zoomed-out running block should enter edit mode")
-        XCTAssertGreaterThanOrEqual(editingBlock.frame.height, 43.5, "selected, it keeps that height")
+        belowTheNowLine(reading).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3),
+                      "a tap below the now line should open the running run at the smallest zoom too")
+        XCTAssertTrue(app.descendants(matching: .any)["edit-handle-start"].exists)
         add(screenshot(app, name: "running-block-zoomed-out-editing"))
+    }
+
+    /// The timeline keeps blank room below the end of today, so there is
+    /// always somewhere below the now line to tap, however late it is. A tap
+    /// in that room opens the running run too.
+    func testTheRoomBelowTheEndOfTodayAlsoEditsTheRunningTimer() throws {
+        let app = launchedApp()
+        XCTAssertTrue(runningBlock(app).waitForExistence(timeout: 10))
+
+        // Zoomed all the way out a day is shorter than the screen: scroll to
+        // the very bottom of the timeline.
+        let timeline = app.scrollViews.firstMatch
+        for _ in 0..<4 { timeline.pinch(withScale: 0.3, velocity: -2.0) }
+        timeline.swipeUp()
+        timeline.swipeUp()
+        add(screenshot(app, name: "room-below-today"))
+
+        // The last points of the timeline are past the end of today.
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: -40)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["editing-block"].waitForExistence(timeout: 3),
+                      "a tap in the room below today should open the running run for editing")
+        XCTAssertTrue(app.descendants(matching: .any)["edit-handle-start"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["edit-handle-end"].exists)
     }
 
     func testDeletingRunningTimerStopsIt() throws {

@@ -120,9 +120,13 @@ struct HistoryView: View {
                 onHandleDragChanged: { isDraggingHandle = $0 },
                 onEditDetails: { detailsEntry = EntryRef(id: $0) },
                 onTapEmpty: { time in
-                    // Fill a bounded blank gap with a new run and edit it. No-op
-                    // for the open-ended past or the future (store returns nil).
-                    if let id = store.createGapFillEntry(at: time, now: now) {
+                    // Below the "now" line: edit the running run, which ends at
+                    // the line and may be too thin to tap. Elsewhere: fill a
+                    // bounded blank gap with a new run and edit that. A tap in
+                    // the open-ended past, or below the line with nothing
+                    // running, does nothing (the store returns nil).
+                    if let id = store.runningRunID(forTapAt: time, now: now)
+                        ?? store.createGapFillEntry(at: time, now: now) {
                         editingEntryID = id
                     }
                 }
@@ -296,7 +300,9 @@ private struct TimelineScrollView: UIViewRepresentable {
         }
 
         private var geometry: TimelineGeometry { parent.geometry }
-        private var contentHeight: CGFloat { CGFloat(geometry.totalHours) * currentHourHeight }
+        private var contentHeight: CGFloat {
+            CGFloat(geometry.totalHours) * currentHourHeight + TimelineContent.roomBelowToday
+        }
 
         /// Index of the day at content-coordinate `y`.
         private func dayIndex(atY y: CGFloat) -> Int {
@@ -486,8 +492,16 @@ private struct TimelineContent: View {
     let onEditDetails: (UUID) -> Void
     let onTapEmpty: (Date) -> Void
 
+    /// Blank space kept below the end of today, in points at any zoom. The area
+    /// under the "now" line is where the running run is tapped to edit it; late
+    /// in the day (or zoomed out) the rest of today is too short for that, and
+    /// without this "now" would sit at the very bottom of the screen.
+    static let roomBelowToday: CGFloat = 120
+
     private var days: [Date] { geometry.days }
-    private var totalHeight: CGFloat { CGFloat(geometry.totalHours) * hourHeight }
+    /// Where the last loaded day ends.
+    private var daysHeight: CGFloat { CGFloat(geometry.totalHours) * hourHeight }
+    private var totalHeight: CGFloat { daysHeight + Self.roomBelowToday }
     private var earliestDay: Date { geometry.origin ?? now }
     private var editingEntry: TimeEntry? {
         editingEntryID.flatMap { id in store.entries.first { $0.id == id } }
@@ -521,6 +535,19 @@ private struct TimelineContent: View {
                 .offset(y: CGFloat(geometry.startHours(ofDay: index)) * hourHeight)
             }
 
+            // The room below today: closed off by the line where tomorrow starts,
+            // and tappable like the rest of the future.
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                Rectangle().fill(Color(.separator)).frame(width: width, height: 1)
+            }
+            .frame(width: width, height: Self.roomBelowToday, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if let end = geometry.date(atHours: geometry.totalHours) { onTapEmpty(end) }
+            }
+            .offset(y: daysHeight)
+
             // Runs as whole blocks on the continuous timeline: a run that crosses
             // midnight is a single block (drawn above the grid), and it re-marks
             // the day-boundary line across itself so the boundary reads through.
@@ -537,9 +564,7 @@ private struct TimelineContent: View {
                     if intersectsVisible(top: top, height: height) {
                         EventBlock(
                             timerName: run.timerName,
-                            // The running block may be drawn longer than it has
-                            // run (to stay tappable); its label gives the real time.
-                            duration: run.isInProgress ? max(0, now.timeIntervalSince(run.start)) : run.duration,
+                            duration: run.duration,
                             isInProgress: run.isInProgress,
                             color: blockColor(timerID: run.timerID, name: run.timerName),
                             width: blockWidth,
@@ -598,8 +623,6 @@ private struct TimelineContent: View {
                     lowerBound: bounds.lower,
                     upperBound: nil,
                     editableEnd: false,
-                    // Selected, it is drawn as tall as it was when tapped.
-                    minimumHeight: CGFloat(HistoryLayout.minimumInProgressDisplayPoints),
                     onCommit: onCommitEdit,
                     onDismiss: onDismissEdit,
                     onHandleDragChanged: onHandleDragChanged,
@@ -618,8 +641,6 @@ private struct TimelineContent: View {
     private var timelineRuns: [TimelineRun] {
         HistoryLayout.timelineRuns(
             from: visibleEntries, activeRun: store.activeRun, now: now,
-            // The running block stays tall enough to tap at any zoom.
-            minimumInProgressDuration: HistoryLayout.minimumInProgressDisplayDuration(hourHeight: Double(hourHeight)),
             notBefore: earliestDay, calendar: calendar
         )
     }
@@ -864,9 +885,6 @@ private struct EditingOverlay: View {
     /// Whether the end is editable. `false` for the live run, whose end is always
     /// "now": then only the start handle is shown and the end stays pinned.
     let editableEnd: Bool
-    /// The least height the bright block is drawn at. The running run keeps its
-    /// tappable minimum here; its real span (`start`…`end`) is unaffected.
-    let minimumHeight: CGFloat
     let onCommit: (UUID, Date, Date) -> Void
     let onDismiss: () -> Void
     /// Reports when a handle drag begins/ends so the timeline can suspend
@@ -883,7 +901,7 @@ private struct EditingOverlay: View {
     init(entryID: UUID, color: Color, name: String, earliestDay: Date, hourHeight: CGFloat,
          gutterWidth: CGFloat, width: CGFloat, totalHeight: CGFloat, now: Date,
          initialStart: Date, initialEnd: Date, lowerBound: Date?, upperBound: Date?,
-         editableEnd: Bool, minimumHeight: CGFloat = 4,
+         editableEnd: Bool,
          onCommit: @escaping (UUID, Date, Date) -> Void, onDismiss: @escaping () -> Void,
          onHandleDragChanged: @escaping (Bool) -> Void,
          onShowDetails: @escaping (UUID) -> Void) {
@@ -892,7 +910,7 @@ private struct EditingOverlay: View {
         self.gutterWidth = gutterWidth; self.width = width; self.totalHeight = totalHeight
         self.now = now; self.initialStart = initialStart; self.initialEnd = initialEnd
         self.lowerBound = lowerBound; self.upperBound = upperBound
-        self.editableEnd = editableEnd; self.minimumHeight = minimumHeight
+        self.editableEnd = editableEnd
         self.onCommit = onCommit; self.onDismiss = onDismiss
         self.onHandleDragChanged = onHandleDragChanged; self.onShowDetails = onShowDetails
         _start = State(initialValue: initialStart)
@@ -908,7 +926,7 @@ private struct EditingOverlay: View {
     var body: some View {
         let topY = y(start)
         let botY = y(end)
-        let blockHeight = max(minimumHeight, botY - topY)
+        let blockHeight = max(4, botY - topY)
         ZStack(alignment: .topLeading) {
             // Dim everything; tap to leave edit mode.
             Color.black.opacity(0.5)

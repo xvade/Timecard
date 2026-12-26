@@ -67,28 +67,12 @@ public struct TimelineRun: Identifiable, Equatable {
 /// so the clipping/midnight rules are unit-tested independently of the views.
 public enum HistoryLayout {
     /// The shortest an in-progress run is allowed to appear on the timeline. A
-    /// run under a minute old would otherwise draw as a sliver too small to tap;
-    /// its displayed end is pushed out so it renders as at least this long,
-    /// keeping the running block easy to select. Purely visual — the recorded
-    /// duration on stop is unaffected.
+    /// run under a minute old is drawn as a full minute, so a timer that has
+    /// just been started shows up at all. Purely visual — the recorded duration
+    /// on stop is unaffected. It does not make the block big enough to tap when
+    /// the timeline is zoomed out: the space below the "now" line is the
+    /// running run's tap target (``TimecardStore/runningRunID(forTapAt:now:)``).
     public static let minimumInProgressDisplayDuration: TimeInterval = 60
-
-    /// The smallest height, in points, the running block is drawn at: the
-    /// standard minimum for something meant to be tapped.
-    public static let minimumInProgressDisplayPoints: Double = 44
-
-    /// How long an in-progress run must be drawn so that it is at least
-    /// `minimumPoints` tall at a zoom of `hourHeight` points per hour, and never
-    /// less than ``minimumInProgressDisplayDuration``. Zoomed out to 16 points an
-    /// hour, 44 points is 2 h 45 min: a timer started a minute ago is drawn that
-    /// long (past "now", into the empty future) so it can still be tapped.
-    public static func minimumInProgressDisplayDuration(
-        hourHeight: Double,
-        minimumPoints: Double = minimumInProgressDisplayPoints
-    ) -> TimeInterval {
-        guard hourHeight > 0 else { return minimumInProgressDisplayDuration }
-        return max(minimumInProgressDisplayDuration, minimumPoints / hourHeight * 3600)
-    }
 
     /// The end an in-progress run should be drawn to: `now`, but never less than
     /// ``minimumInProgressDisplayDuration`` after it started.

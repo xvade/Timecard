@@ -52,6 +52,12 @@ There are two layers, and the split between them is strict:
     `TimelineGeometry.swift`. Everything on the timeline (blocks, day grids, the "now" line,
     taps) must be positioned by elapsed time through `TimelineGeometry`. Never assume a day
     is 24 hours, because DST days are 23 or 25.
+    The running block is drawn at its real length (a minute at least), so it can be too
+    thin to tap. Its tap target is the blank timeline below the "now" line: a blank tap
+    asks `store.runningRunID(forTapAt:now:)` first and `createGapFillEntry` second.
+    `TimelineContent.roomBelowToday` keeps blank points below the end of today so that
+    target exists late in the day; it is added to the content height after the days,
+    in points, and is not part of `TimelineGeometry`.
   - `UITestSupport`: launching with env `UITEST=1` swaps in an in-memory store seeded with
     fixed data. The UI tests depend on the specific runs in `seed()` (for example the
     `event-Focus` block, the 1-minute "Quick" run, and the run that crosses midnight).
@@ -62,10 +68,10 @@ There are two layers, and the split between them is strict:
     all; `UITEST_BACKUP=1` gives the app an automatic backup to find (with `empty`:
     the "A backup was found" card, `restore-found-backup`); `UITEST_STORAGE=unreadable` /
     `unwritable` makes loading / saving fail, and `UITEST_LOGS=unwritable` every mood,
-    focus and med write, to reach the screens that report those failures.
+    focus, med and misc write, to reach the screens that report those failures.
   - Views find elements in UI tests by accessibility identifier (`timer-<leaf>`,
     `folder-<name>` (also an "and" node), `choice-<label>` (an option of an "and" node),
-    `event-<leaf>`, `edit-…`, `mood-<value>`); keep them stable or
+    `event-<leaf>`, `edit-…`, `mood-<value>`, `med-…`, `misc-…`); keep them stable or
     update the tests.
   - Home's grid is `PagedGrid`: three columns, no scrolling, bottom row back / home /
     more (`nav-back`, `nav-home`, `nav-more`). What has been picked (node ids), which
@@ -95,7 +101,7 @@ There are two layers, and the split between them is strict:
     `FocusLog.shared`) and mood on the right (`mood-<value>`, `Timecard-Moods.csv` via
     `MoodLog.shared`). Both logs are throwaway temp files under `UITEST=1`. Like
     locations, they stay out of `TimecardData`. **Export…** uses
-    `DataExport.writeFolder` to put all five CSVs in one shared folder. The page never displays
+    `DataExport.writeFolder` to put all six CSVs in one shared folder. The page never displays
     past ratings, by request: only a 2-second highlight of the button just pressed, cleared
     at once when the page loses focus (`isCurrentPage`) or the app leaves `.active`.
   - `MedView` is not a pager page: `ContentView` slides it down over the pager when
@@ -104,6 +110,13 @@ There are two layers, and the split between them is strict:
     `UITEST=1`). Unlike the mood page it shows the most recent entry, by request, and
     lets that one entry be deleted or re-timed (`MedLog.removeLast` / `updateLast`,
     which rewrite the file and keep it in time order). A failed write is shown in an alert.
+  - `MiscView` is the med page's opposite: swiping *up* on the header slides it up from
+    the bottom, and a swipe down or `misc-close` puts it away. One button
+    (`misc-record`) appends the time to `Timecard-Misc.csv` via `MiscLog.shared`; the
+    most recent entry is shown and corrected the same ways. Both pages are a
+    `TrackingPage` (title, the page's buttons, the latest-entry card, the way back);
+    both logs are a `CorrectableLog` in the kit. A third page of this kind should reuse
+    both rather than copy `MedView`. `ContentView.pulledPage` says which one is up.
   - The mood Live Activity (Lock Screen banner showing time since the last rating) is
     drawn by the `TimecardWidgets` app-extension target. `MoodActivityAttributes.swift`
     lives in `TimecardWidgets/` but is compiled into **both** targets.
@@ -171,7 +184,7 @@ Core model invariants (see `Models.swift` and `TimerPath.swift`):
   nothing, and the UI shows `LoadFailureView`. Never write user data from a store in that
   state; `reload()` is the retry. App Intents go through `AppStore.loadedForIntent()`.
 - **Save and backup failures are shown**, not swallowed: `lastSaveError` /
-  `lastBackupError` drive the warning band on Home. A mood, focus or med row that
+  `lastBackupError` drive the warning band on Home. A mood, focus, med or misc row that
   can't be written raises an alert; a location row, a line in Settings
   (`LocationTracker.lastWriteError`).
 - **Copies are kept before data is replaced**, beside the data file:

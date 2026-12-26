@@ -32,10 +32,10 @@ timer to switch to it, and export your history as CSV to your laptop.
   timer runs at a time), each labeled with the timer's name when it's tall
   enough — with the run's length (e.g. `2h`, `30m`) shown in the block's
   upper-right corner whenever that name is — and the in-progress run shows live.
-  The running block is the one exception to "real duration": it is never drawn
-  less than 44 points tall, at any zoom, so it can always be tapped. A timer
-  that hasn't run long enough to fill that height extends past the "now" line
-  into the empty future; its label still gives the time it has actually run.
+  The running block is drawn at its real length too, ending at the "now" line
+  (one that is under a minute old is drawn as a minute, so it shows at all).
+  Zoomed out it can be a sliver: to pick it up, tap the empty space below the
+  "now" line (see *Edit the running timer*).
   A run that crosses midnight stays a **single block**, with the day boundary
   drawn as a line through it (not split into one block per day). It opens
   scrolled to "now." A
@@ -56,7 +56,11 @@ timer to switch to it, and export your history as CSV to your laptop.
   folder UI as the home screen). The timeline still scrolls while you're editing
   (a handle drag suspends scrolling just for its duration); tap the dimmed area to
   finish.
-- **Edit the running timer** — the in-progress run is editable too: only its
+- **Edit the running timer** — the in-progress run is editable too. Tap its
+  block, or **tap anywhere below the "now" line**: that empty space belongs to
+  the running timer, however small its block is at the current zoom. (There is
+  always some blank room below the line, even at the end of the day. With no
+  timer running, a tap there does nothing.) Only its
   **start** is draggable (its end is always "now"), and its details popup can
   reassign it to another timer or **delete it — which stops the timer** and
   discards the run.
@@ -142,6 +146,13 @@ timer to switch to it, and export your history as CSV to your laptop.
   and **Delete** (asks first). Deleting shows the entry before it. If you move
   an entry's time to before an earlier dose, that earlier-recorded dose becomes
   the most recent one. Older entries aren't shown or editable in the app.
+- **Misc** — the opposite gesture: swipe **up** on the header to pull up the
+  misc page; swipe down on it (or tap the handle at the top) to go back. It has
+  one button, **Record**, which writes the time to `Timecard-Misc.csv`: a
+  plain list of the times you pressed it, for whatever you want to count.
+  Under it is the **most recent** entry, editable the same ways as a med
+  entry: change its date and time (not into the future), or **Delete** it
+  (asks first), which shows the entry before it.
 - **Mood Lock Screen banner** — a Live Activity on the Lock Screen (and in the
   Dynamic Island) counts the time since your last mood rating. It shows only the
   elapsed time, never the rating. iOS caps a Live Activity at 8 hours (plus up
@@ -150,8 +161,8 @@ timer to switch to it, and export your history as CSV to your laptop.
   (if the current one is over an hour old). Open the app or rate your mood at
   least every ~8 hours and it never disappears. Turn it off in iOS Settings ›
   Timecard › Live Activities.
-- **Export** — **Export…** (top-right menu) shares a folder holding all five
-  CSVs (runs, locations, moods, focus, meds) via AirDrop, "Save to Files", etc. **Export
+- **Export** — **Export…** (top-right menu) shares a folder holding all six
+  CSVs (runs, locations, moods, focus, meds, misc) via AirDrop, "Save to Files", etc. **Export
   JSON…** shares the complete timecard state (timers, colors, order, runs, the
   running timer) as one JSON file. See below.
 - **Location tracking** — records your position constantly in the background
@@ -208,6 +219,8 @@ Timecard/
 │   ├── SettingsView.swift     #   Location on/off + recording frequency
 │   ├── MoodView.swift         #   Mood page: focus (left) and mood (right), -5…5 buttons -> their logs
 │   ├── MedView.swift          #   Med page (pulled down from Home's header): doses, latest entry
+│   ├── MiscView.swift         #   Misc page (pulled up from Home's header): one button, latest entry
+│   ├── TrackingPage.swift     #   What the med and misc pages share: latest entry card, way back
 │   ├── MoodActivityController.swift # Starts/refreshes the mood Live Activity
 │   └── Assets.xcassets        #   App icon + accent color placeholders
 ├── TimecardWidgets/           # Widget extension: draws the mood Live Activity
@@ -232,6 +245,8 @@ Timecard/
     │   ├── MoodLog.swift      #   Mood CSV format + append-only log
     │   ├── FocusLog.swift     #   Focus CSV format + append-only log
     │   ├── MedLog.swift       #   Med CSV format + log whose latest entry can be corrected
+    │   ├── MiscLog.swift      #   Misc CSV format (a time per press) + the same kind of log
+    │   ├── CorrectableLog.swift #  The time-ordered, correct-the-latest log both are built on
     │   ├── AppendOnlyCSVFile.swift # Shared grow-only CSV file behind both logs
     │   ├── DataExport.swift   #   Writes the export folder (runs + locations + moods)
     │   └── DurationFormatter.swift# HH:MM:SS formatting
@@ -347,8 +362,10 @@ Dates are seconds since 2001-01-01 UTC.
   (-5 to 5).
 - **`Timecard-Meds.csv`**: the med log, with columns `time` and `dose_mg`
   (0, 40 or 50), in time order.
+- **`Timecard-Misc.csv`**: the misc log, one column, `time`: when the misc
+  page's button was pressed, in time order.
 
-All five files are always included, even if one is still empty (header row
+All six files are always included, even if one is still empty (header row
 only). It's shared as a folder, so use a destination that accepts folders, such
 as AirDrop to a Mac or Save to Files.
 

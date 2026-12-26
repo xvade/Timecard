@@ -27,12 +27,15 @@ You, 2026-12-25: the boxes still open here have not been tried yet and stay open
     - you, 2026-12-25: seen working on the phone
 - [x] Export… to a Mac or Files now holds five CSVs
     - you, 2026-12-25: "export looks fine"
+    - since 2026-12-26 it holds six: `Timecard-Misc.csv` is the new one
 - [ ] after a few days of use, look in Files › On My iPhone › Timecard: there should be no `timecard-replaced-…` files unless you copied a file in yourself. If they pile up, something on the phone rewrites the data file and I should know what
 - [x] History left open over midnight: the view should stay where it was and the new day appear below
     - you, 2026-12-25: "history over midnight is good"
 - [ ] rename a timer in Edit: tap a timer's name in the Edit list and change it with the phone's keyboard. The row should stay where it is, and the timer keep its old name, until you press Return or Done (it used to be renamed letter by letter)
 - [ ] the first launch of the build with the new JSON layout: timers, colors and History look the same, a `timecard-v2-<date>-<time>.json` copy appears in Files, and Export JSON… starts with `"schemaVersion": 3`
 - [ ] typing in the Edit page's add fields (Add Timer, Add Folder, Add List, Add Option) should no longer lag (see "Reported from the phone" below)
+- [ ] History: with a timer running, tap the blank space below the red "now" line, at the usual zoom and zoomed all the way out; the running timer should open for editing. Check it doesn't get in the way (a stray tap there now dims the screen until you tap again)
+- [ ] misc: swipe up on the header (there is little room above it; say if the swipe is hard to make), press Record, change the time, delete, swipe down to go back; the swipe down on the header should still open meds
 - [ ] anything needing signing or an Apple ID (installing the build, Live Activities, location in the background, Siri)
 
 ## Reported from the phone
@@ -92,6 +95,7 @@ first pass had been made against the older `main`.
 - [x] there should be a minimum display size (regardless of zoom level, adjust the size of the hours it occupies to account for this) for the currently running timer that makes sure that it's always tappable
     - `main` already draws a running timer under a minute old as a full minute (488a5c5) and makes the running block editable (985342d). A minute is still only a sliver when zoomed out (under half a point at the smallest zoom).
     - Done: the running block is at least 44 points tall at any zoom, by extending the hours it is drawn across past "now" (2 h 45 min at the smallest zoom). Its label keeps the real elapsed time, and selected it keeps that height.
+    - **Undone 2026-12-26 at your request**; see "undo the change where the currently running timer is always large" below.
 - [x] change the ui
     - [x] the header shouldn't get so much real estate, flatten the big bold last word of the current timer into its path and shrink the vertical margins to half their current size
         - the path is one line (`Work › Meetings › Standup`); the clock keeps its size (your answer)
@@ -133,6 +137,15 @@ first pass had been made against the older `main`.
     - Writing 10,000 runs takes the same time as before (about 30 ms, release build, this Mac).
     - To try on the phone: the first launch rewrites the data file as version 3 and leaves a `timecard-v2-…` copy; Export JSON… gives the new layout.
 
+- [x] undo the change where the currently running timer is always large; instead, tapping beneath the now bar puts you into edit mode for the currently running timer (asked 2026-12-26)
+    - [x] the running block is drawn at its real length again, at every zoom; selected, it is its real length too
+        - Taken out: the 44-point minimum, the drawing past "now", and what came with it (the label that gave the real time while the block was drawn longer).
+        - Kept, because it was in the app before that change (488a5c5) and you didn't ask for it to go: a timer under a minute old is drawn as one minute, so it shows at all. Say if that should go too.
+    - [x] a tap anywhere below the "now" line opens the running timer for editing, as a tap on its block does
+        - any distance below the line counts; with no timer running a tap there does nothing, as before
+        - a tap on the dimmed area leaves edit mode, as for any run
+    - Decided without asking: the timeline now always has 120 points of blank room below the end of today. Without it there is nothing below the line to tap late in the day (at 11:30 pm, half an hour: 28 points at the usual zoom, 8 zoomed out), and "now" sat at the very bottom of the screen. The line where tomorrow starts is drawn across it. Say if you would rather not have the blank room.
+
 ## Features to add
 
 - [x] Med tracking
@@ -147,6 +160,19 @@ first pass had been made against the older `main`.
         - if you move the latest entry to before an earlier dose, the file stays in time order, so that other dose becomes "most recent"
         - only the most recent entry can be changed in the app; older ones only by editing the CSV
         - no reminder, no Lock Screen banner, no Shortcut for meds
+- [x] misc tracking (asked 2026-12-26)
+    - [x] swiping up on the main title (the opposite gesture of what takes you to med tracking) takes you to a screen similar to med tracking but with a single button
+        - the page slides up from the bottom over Home; swipe down on it to go back, or tap the handle at the top ("Swipe down to go back")
+        - the swipe starts on the same header as the med swipe (the running timer and clock)
+    - [x] the times the button is pressed get their own csv
+        - `Timecard-Misc.csv`, one column, `time`; in Files › On My iPhone › Timecard and in Export… (now six CSVs)
+    - [x] editable in the same ways as med tracking currently is
+        - the most recent entry is shown; its date and time can be changed (not into the future); Delete asks first and then shows the entry before it
+    - Decided without asking, easy to change:
+        - the page is titled "Misc" and the button says "Record"; the file is `Timecard-Misc.csv`, to match `Timecard-Meds.csv` (you said "call it misc tracking")
+        - pressing the button leaves you on the page, as on the med page
+        - no count of presses is shown, only the most recent one
+    - The med page looks and works as before; underneath, the two pages now share one page frame and the two logs one piece of log code.
 - [x] focus tracking
     - [x] in the mood tracking screen (left half), -5 to 5, give it its own file
         - focus is the left half and mood the right, same buttons; focus goes to `Timecard-Focus.csv` (columns `time`, `focus`), also in Export…

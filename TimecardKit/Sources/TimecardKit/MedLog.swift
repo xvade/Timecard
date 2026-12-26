@@ -37,22 +37,24 @@ public enum MedCSV {
 /// On-disk med history (`Timecard-Meds.csv` in Documents), kept apart from
 /// ``TimecardData`` like the mood and location logs.
 ///
-/// Doses are appended as they are recorded. Unlike the other logs, the most
-/// recent entry can be corrected — deleted, or given a different time — which
-/// rewrites the (small) file. Rows are kept in time order, so "the most recent"
-/// is always the last row; rows that can't be parsed are never dropped.
+/// Doses are appended as they are recorded. Unlike the mood, focus and
+/// location logs, the most recent entry can be corrected — deleted, or given a
+/// different time (see ``CorrectableLog``, shared with ``MiscLog``).
 public final class MedLog {
     /// The doses offered, in milligrams.
     public static let doses = [0, 40, 50]
 
-    private let file: AppendOnlyCSVFile
-    private let dateFormatter: ISO8601DateFormatter
+    private let log: CorrectableLog<MedEntry>
 
-    public var url: URL { file.url }
+    public var url: URL { log.file.url }
 
     public init(url: URL, dateFormatter: ISO8601DateFormatter = .timecardDefault) {
-        file = AppendOnlyCSVFile(url: url, header: MedCSV.header)
-        self.dateFormatter = dateFormatter
+        log = CorrectableLog(
+            file: AppendOnlyCSVFile(url: url, header: MedCSV.header),
+            row: { MedCSV.row(for: $0, dateFormatter: dateFormatter) },
+            entry: { MedCSV.entry(fromRow: $0, dateFormatter: dateFormatter) },
+            time: \.time
+        )
     }
 
     public static func documentsLog(filename: String = "Timecard-Meds.csv") -> MedLog {
@@ -64,31 +66,19 @@ public final class MedLog {
     /// before the latest one already recorded is filed in its place in time.
     public func append(_ entry: MedEntry) throws {
         guard Self.doses.contains(entry.doseMilligrams) else { return }
-        let row = MedCSV.row(for: entry, dateFormatter: dateFormatter)
-        if let last = lastEntry(), last.time > entry.time {
-            var rows = try file.rows()
-            rows.insert(row, at: insertionIndex(for: entry.time, in: rows))
-            try file.replaceRows(rows)
-        } else {
-            try file.append(row)
-        }
+        try log.append(entry)
     }
 
     /// The most recent dose, if any.
     public func lastEntry() -> MedEntry? {
-        guard let row = try? file.rows().last else { return nil }
-        return MedCSV.entry(fromRow: row, dateFormatter: dateFormatter)
+        log.lastEntry()
     }
 
     /// Deletes the most recent dose and returns it; nil (and no change) if
     /// there is none.
     @discardableResult
     public func removeLast() throws -> MedEntry? {
-        var rows = try file.rows()
-        guard let row = rows.popLast(),
-              let entry = MedCSV.entry(fromRow: row, dateFormatter: dateFormatter) else { return nil }
-        try file.replaceRows(rows)
-        return entry
+        try log.removeLast()
     }
 
     /// Changes when the most recent dose was taken and returns the entry as
@@ -97,33 +87,13 @@ public final class MedLog {
     /// and so stops being the most recent.
     @discardableResult
     public func updateLast(time: Date) throws -> MedEntry? {
-        var rows = try file.rows()
-        guard let row = rows.popLast(),
-              var entry = MedCSV.entry(fromRow: row, dateFormatter: dateFormatter) else { return nil }
-        entry.time = time
-        let newRow = MedCSV.row(for: entry, dateFormatter: dateFormatter)
-        rows.insert(newRow, at: insertionIndex(for: time, in: rows))
-        try file.replaceRows(rows)
-        return MedCSV.entry(fromRow: newRow, dateFormatter: dateFormatter)
-    }
-
-    /// Where a row timed `time` belongs in `rows` (which are in time order):
-    /// after every row that is not later than it. A row that can't be read
-    /// stays where it is, with the new one after it.
-    private func insertionIndex(for time: Date, in rows: [String]) -> Int {
-        var index = rows.count
-        while index > 0,
-              let earlier = MedCSV.entry(fromRow: rows[index - 1], dateFormatter: dateFormatter),
-              earlier.time > time {
-            index -= 1
-        }
-        return index
+        try log.updateLast(time: time)
     }
 
     /// Copies the whole log to `destination` (replacing anything there); just
     /// the header if nothing has been recorded.
     @discardableResult
     public func exportCopy(to destination: URL) throws -> URL {
-        try file.copy(to: destination)
+        try log.file.copy(to: destination)
     }
 }

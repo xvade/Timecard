@@ -1110,6 +1110,18 @@ public final class TimecardStore: ObservableObject {
         return entry.id
     }
 
+    /// The running run's id when a tap on blank timeline at `time` should open
+    /// it for editing: the tap was below the "now" line (at or after `now`)
+    /// and a timer is running. `nil` otherwise.
+    ///
+    /// The running block ends at the "now" line and can be a sliver when it is
+    /// young or the timeline is zoomed out; the empty future below the line
+    /// belongs to nothing else, so it is where the running run is picked up.
+    public func runningRunID(forTapAt time: Date, now: Date = Date()) -> UUID? {
+        guard loadError == nil, let run = data.activeRun, time >= now else { return nil }
+        return run.id
+    }
+
     // MARK: Export
 
     /// The complete state as JSON, ready to share: timers with their colors and

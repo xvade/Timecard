@@ -32,7 +32,7 @@ enum UITestSupport {
         return storage
     }
 
-    /// Where a log file (moods, focus, meds) lives under UI test: a throwaway
+    /// Where a log file (moods, focus, meds, misc) lives under UI test: a throwaway
     /// file, or with `UITEST_LOGS=unwritable` a path in a folder that doesn't
     /// exist, so that every write fails.
     static func logURL(_ name: String) -> URL {

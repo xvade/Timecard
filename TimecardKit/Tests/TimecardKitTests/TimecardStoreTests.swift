@@ -407,6 +407,36 @@ final class TimecardStoreTests: XCTestCase {
         XCTAssertNil(store.gapFill(at: epoch.addingTimeInterval(2400), now: s.now))
     }
 
+    // MARK: A tap below the "now" line
+
+    func testATapBelowNowPicksTheRunningRun() {
+        let work = store.addTimer(name: "Work")
+        store.startTimer(work.id, at: epoch)
+        let now = epoch.addingTimeInterval(1200)
+        let running = store.activeRun?.id
+        XCTAssertNotNil(running)
+        XCTAssertEqual(store.runningRunID(forTapAt: now.addingTimeInterval(1), now: now), running)
+        XCTAssertEqual(store.runningRunID(forTapAt: now.addingTimeInterval(6 * 3600), now: now), running,
+                       "however far below the line")
+        XCTAssertEqual(store.runningRunID(forTapAt: now, now: now), running, "the line itself counts")
+        XCTAssertNil(store.gapFill(at: now.addingTimeInterval(1), now: now), "and no run is made there")
+    }
+
+    func testATapAboveNowIsNotTheRunningRun() {
+        let s = makeGappyStore(now: 3600)
+        store.startTimer(s.work, at: epoch.addingTimeInterval(2400))
+        XCTAssertNil(store.runningRunID(forTapAt: epoch.addingTimeInterval(2000), now: s.now),
+                     "the gap before the running run is still a gap to fill")
+        XCTAssertNotNil(store.gapFill(at: epoch.addingTimeInterval(2000), now: s.now))
+        XCTAssertNil(store.runningRunID(forTapAt: epoch.addingTimeInterval(-100), now: s.now))
+    }
+
+    func testATapBelowNowWithNothingRunningDoesNothing() {
+        let s = makeGappyStore(now: 3600)
+        XCTAssertNil(store.runningRunID(forTapAt: s.now.addingTimeInterval(60), now: s.now))
+        XCTAssertNil(store.gapFill(at: s.now.addingTimeInterval(60), now: s.now))
+    }
+
     func testGapFillInsideRunIsNil() {
         let s = makeGappyStore()
         XCTAssertNil(store.gapFill(at: epoch.addingTimeInterval(300), now: s.now), "300s is inside the Work run")

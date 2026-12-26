@@ -7,20 +7,23 @@ import TimecardKit
 /// swiping left reveals ``HistoryView``. Implemented with a page-style `TabView`
 /// so the gesture and bounds are the standard system behavior.
 ///
-/// ``MedView`` is a fourth screen above them: swiping down on Home's header
-/// pulls it down over the pager, and swiping up on it puts it away.
+/// Two more screens are pulled over them from Home's header: swiping down on
+/// it pulls ``MedView`` down from the top, swiping up on it pulls ``MiscView``
+/// up from the bottom, and each is put away with the opposite swipe.
 ///
 /// While the app's data can't be read, none of them is shown: ``LoadFailureView``
 /// takes their place, so there is no empty-looking app to start using.
 struct ContentView: View {
     private enum Page { case mood, home, history }
+    /// A screen pulled over the pager from Home's header.
+    private enum PulledPage { case meds, misc }
 
     @EnvironmentObject private var store: TimecardStore
     @Environment(\.scenePhase) private var scenePhase
     /// UI tests start on History to exercise its gestures.
     @State private var page: Page = UITestSupport.isRunning ? .history : .home
-    /// Whether the med page is pulled down over the pager.
-    @State private var isShowingMeds = false
+    /// The med or misc page, while one is pulled over the pager.
+    @State private var pulledPage: PulledPage?
 
     var body: some View {
         if let error = store.loadError {
@@ -29,27 +32,38 @@ struct ContentView: View {
             ZStack {
                 TabView(selection: $page) {
                     MoodView(isCurrentPage: page == .mood).tag(Page.mood)
-                    HomeView(onShowMeds: { isShowingMeds = true }).tag(Page.home)
+                    HomeView(
+                        onShowMeds: { pulledPage = .meds },
+                        onShowMisc: { pulledPage = .misc }
+                    )
+                    .tag(Page.home)
                     HistoryView().tag(Page.history)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                // Covered by the med page: not there for VoiceOver either.
-                .accessibilityHidden(isShowingMeds)
+                // Covered by the med or misc page: not there for VoiceOver either.
+                .accessibilityHidden(pulledPage != nil)
 
-                if isShowingMeds {
-                    MedView(onClose: { isShowingMeds = false })
+                switch pulledPage {
+                case .meds:
+                    MedView(onClose: { pulledPage = nil })
                         .transition(.move(edge: .top))
                         .zIndex(1)
+                case .misc:
+                    MiscView(onClose: { pulledPage = nil })
+                        .transition(.move(edge: .bottom))
+                        .zIndex(1)
+                case nil:
+                    EmptyView()
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: isShowingMeds)
+            .animation(.easeInOut(duration: 0.25), value: pulledPage)
             // Always open to the same screen: whatever page was showing when the
             // app was left, the next pickup starts on Home (which resets itself
             // to its root folder at the same moment).
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     page = .home
-                    isShowingMeds = false
+                    pulledPage = nil
                 }
             }
         }
@@ -111,6 +125,8 @@ struct HomeView: View {
     @EnvironmentObject private var store: TimecardStore
     /// Called when the header is swiped down: shows the med page.
     var onShowMeds: () -> Void = {}
+    /// Called when the header is swiped up: shows the misc page.
+    var onShowMisc: () -> Void = {}
     /// Background location recording; its log goes into the export, and Settings.
     private let locationTracker = LocationTracker.shared
     /// Foreground/background transitions, used to reset browsing to the root.
@@ -169,12 +185,15 @@ struct HomeView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("timer-header")
                     .accessibilityAction(named: "Meds", onShowMeds)
-                    // Swipe down on the header for the med page. Simultaneous,
-                    // so a sideways swipe that starts here still turns the page.
+                    .accessibilityAction(named: "Misc", onShowMisc)
+                    // Swipe down on the header for the med page, up for the misc
+                    // page. Simultaneous, so a sideways swipe that starts here
+                    // still turns the page.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 20).onEnded { value in
                             let vertical = value.translation.height, horizontal = value.translation.width
-                            if vertical > 40, abs(vertical) > abs(horizontal) { onShowMeds() }
+                            guard abs(vertical) > 40, abs(vertical) > abs(horizontal) else { return }
+                            if vertical > 0 { onShowMeds() } else { onShowMisc() }
                         }
                     )
 
@@ -587,8 +606,8 @@ struct HomeView: View {
         }
     }
 
-    /// Writes a timestamped folder holding all five CSVs (runs, locations,
-    /// moods, focus, meds) to the temp directory and opens the share sheet with
+    /// Writes a timestamped folder holding all six CSVs (runs, locations,
+    /// moods, focus, meds, misc) to the temp directory and opens the share sheet with
     /// it (AirDrop to a Mac, Save to Files, …).
     private func prepareExport() {
         let name = "Timecard-Export-\(Self.fileTimestamp.string(from: Date()))"
@@ -600,7 +619,8 @@ struct HomeView: View {
                 locations: locationTracker.log,
                 moods: .shared,
                 focus: .shared,
-                meds: .shared
+                meds: .shared,
+                misc: .shared
             )
             exportDocument = ExportDocument(url: folder)
         } catch {
